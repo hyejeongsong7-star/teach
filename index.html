@@ -1,0 +1,2968 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ahaboard — 화이트보드에 그려주며 설명하는 AI 튜터</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter, Noto Sans KR, Noto Serif KR (옛한글 자모 렌더링 보강) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Inter:wght@400;500;600;700;800&family=Noto+Sans+KR:wght@400;500;600;700;800&family=Noto+Serif+KR:wght@500;700&display=swap" rel="stylesheet" />
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'Noto Sans KR', 'Malgun Gothic', 'Apple SD Gothic Neo', 'sans-serif'],
+            archaicko: ['Noto Serif KR', 'Noto Sans KR', 'HCR Batang', 'Batang', 'Malgun Gothic', 'sans-serif'],
+            hand: ['Caveat', 'Noto Sans KR', 'cursive'],
+          },
+          colors: {
+            cream: '#FAF9F5',
+            paper: '#FFFFFF',
+            ink: '#18181B',
+            amberAccent: '#F59E0B',
+            coralAccent: '#F97316',
+          },
+          boxShadow: {
+            soft: '0 10px 30px -5px rgba(24, 24, 27, 0.06), 0 4px 10px -2px rgba(24, 24, 27, 0.03)',
+            board: '0 20px 50px -12px rgba(24, 24, 27, 0.12)',
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      background-color: #FAF9F5;
+      color: #18181B;
+      overflow-x: hidden;
+      font-feature-settings: "kern" 1, "liga" 1, "ccmp" 1;
+    }
+
+    /* 중세 국어 옛한글(아래아 ㆍ, 반치음 ㅿ, 옛이응 ㆁ, 여린히읗 ㆆ 등) 뭉개짐 방지 */
+    .archaic-hangul {
+      font-family: 'Noto Serif KR', 'Noto Sans KR', 'HCR Batang', 'New Gulim', 'Malgun Gothic', 'AppleMyungjo', sans-serif;
+      font-variant-ligatures: normal;
+      font-feature-settings: "ccmp" 1, "locl" 1;
+      letter-spacing: 0.01em;
+      line-height: 1.5;
+    }
+
+    /* 화이트보드 미세 모눈종이 패턴 */
+    .whiteboard-grid {
+      background-color: #ffffff;
+      background-image: 
+        linear-gradient(to right, rgba(226, 232, 240, 0.45) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(226, 232, 240, 0.45) 1px, transparent 1px);
+      background-size: 24px 24px;
+    }
+
+    /* 손글씨 형광펜 밑줄 효과 */
+    .aha-highlight {
+      position: relative;
+      display: inline-block;
+      z-index: 1;
+    }
+    .aha-highlight::after {
+      content: '';
+      position: absolute;
+      left: -2px;
+      right: -2px;
+      bottom: 2px;
+      height: 36%;
+      background-color: #FDE68A;
+      z-index: -1;
+      border-radius: 6px;
+      transform: rotate(-1deg);
+    }
+
+    /* 오디오 웨이브 애니메이션 */
+    @keyframes soundWave {
+      0%, 100% { height: 6px; }
+      50% { height: 20px; }
+    }
+    .wave-bar {
+      animation: soundWave 0.7s ease-in-out infinite;
+    }
+    .wave-bar:nth-child(2) { animation-delay: 0.15s; }
+    .wave-bar:nth-child(3) { animation-delay: 0.3s; }
+    .wave-bar:nth-child(4) { animation-delay: 0.45s; }
+
+    /* 스크롤바 커스텀 */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #D4D4D8; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #A1A1AA; }
+  </style>
+</head>
+<body class="antialiased selection:bg-amber-200 selection:text-zinc-900">
+
+  <!-- 상단 네비게이션 바 -->
+  <header class="sticky top-0 z-40 bg-[#FAF9F5]/90 backdrop-blur-md border-b border-zinc-200/70">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+      <!-- 로고 -->
+      <a href="#" onclick="resetToLanding()" class="flex items-center gap-2.5 group">
+        <div class="w-9 h-9 rounded-xl bg-zinc-900 text-white flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform">
+          <svg class="w-5 h-5 text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/>
+          </svg>
+        </div>
+        <span class="font-extrabold text-xl tracking-tight text-zinc-900">ahaboard</span>
+        <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800 border border-amber-200">
+          AI Whiteboard Tutor
+        </span>
+      </a>
+
+      <!-- 메뉴 링크 -->
+      <nav class="hidden md:flex items-center gap-7 text-sm font-medium text-zinc-600">
+        <a href="#how-it-works" class="hover:text-zinc-900 transition-colors">수업 방식</a>
+        <a href="#subjects" class="hover:text-zinc-900 transition-colors">과목별 예시</a>
+        <a href="#tutors" class="hover:text-zinc-900 transition-colors">AI 튜터 목소리</a>
+        <a href="#faq" class="hover:text-zinc-900 transition-colors">자주 묻는 질문</a>
+      </nav>
+
+      <!-- 우측 액션 영역 -->
+      <div class="flex items-center gap-2.5">
+        <!-- 현재 선택된 튜터 배지 (빠른 전환 가능) -->
+        <button onclick="openTutorModal()" id="headerTutorBadge" class="flex items-center gap-2 px-3 py-1.5 rounded-full bg-white border border-zinc-200 hover:border-amber-400 shadow-xs text-xs font-semibold text-zinc-800 transition-all">
+          <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+          <span id="headerTutorName">Lulu Fun! (꿀잼 룰루 쌤)</span>
+          <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-zinc-400"></i>
+        </button>
+
+        <button onclick="startQuickDemo()" class="hidden sm:inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-zinc-900 hover:bg-zinc-800 text-white text-sm font-semibold shadow-sm transition-all cursor-pointer">
+          <span>무료로 시작하기</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 메인 히어로 & 인터랙티브 프롬프트 입력 섹션 -->
+  <main id="landingView">
+    <section class="pt-10 pb-16 sm:pt-16 sm:pb-24 px-4 sm:px-6 lg:px-8 max-w-5xl mx-auto text-center">
+      <!-- 상단 배지 -->
+      <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white border border-zinc-200/90 shadow-xs text-xs sm:text-sm font-medium text-zinc-700 mb-6">
+        <span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold text-[11px]">NEW 쌤 등장</span>
+        <span>Lulu와 똑같은 목소리에 유머와 비유가 폭발하는 <strong>Lulu Fun!</strong> 쌤 추가!</span>
+      </div>
+
+      <!-- 메인 카피 (ahaboard 스타일) -->
+      <h1 class="text-4xl sm:text-6xl font-extrabold tracking-tight text-zinc-900 leading-[1.15] mb-5">
+        막히는 문제? <br class="sm:hidden" />
+        화이트보드에 <span class="aha-highlight">그려주면서</span> <br class="hidden sm:inline" />
+        단계별로 설명해 드려요.
+      </h1>
+
+      <p class="max-w-2xl mx-auto text-base sm:text-lg text-zinc-600 leading-relaxed mb-9">
+        궁금한 개념을 입력하거나 숙제 사진을 올려보세요. 실제 과외 선생님처럼 말로 다정하게 풀어주면서 화이트보드에 그래프와 핵심 도식을 실시간으로 그려줍니다.
+      </p>
+
+      <!-- ahaboard 스타일 메인 입력 카드 -->
+      <div class="max-w-3xl mx-auto bg-white rounded-3xl shadow-soft border border-zinc-200/90 p-3 sm:p-4 text-left transition-all focus-within:border-amber-400 focus-within:ring-4 focus-within:ring-amber-500/10">
+        <!-- 상단 모드 탭 & 튜터 선택 바 -->
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-2 border-b border-zinc-100">
+          <!-- 학습 모드 선택 -->
+          <div class="inline-flex p-1 rounded-2xl bg-zinc-100/90" role="tablist">
+            <button onclick="setMode('topic')" id="mode-topic" class="mode-btn px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold bg-white text-zinc-900 shadow-xs transition-all">
+              💡 개념 탐구 (Topic)
+            </button>
+            <button onclick="setMode('exam')" id="mode-exam" class="mode-btn px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold text-zinc-600 hover:text-zinc-900 transition-all">
+              📝 시험 대비 (Exam Prep)
+            </button>
+            <button onclick="setMode('homework')" id="mode-homework" class="mode-btn px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold text-zinc-600 hover:text-zinc-900 transition-all">
+              ✏️ 숙제 힌트 (Homework)
+            </button>
+          </div>
+
+          <!-- 튜터 보이스 빠른 선택기 -->
+          <div class="flex items-center gap-1.5">
+            <span class="text-xs text-zinc-400 hidden sm:inline">선생님:</span>
+            <select id="quickTutorSelect" onchange="selectTutorById(this.value)" class="text-xs sm:text-sm font-semibold bg-amber-50/80 hover:bg-amber-100/80 text-amber-950 border border-amber-200/80 rounded-xl px-3 py-1.5 outline-none cursor-pointer transition-colors">
+              <option value="lulu-fun" selected>✨ Lulu Fun! (룰루 톤 + 꿀잼 비유)</option>
+              <option value="lulu">🌸 Lulu (다정하고 차분한 룰루 쌤)</option>
+              <option value="leo">🚀 Leo (에너지 넘치는 열정 쌤)</option>
+              <option value="mina">🎓 Mina (논리적이고 깔끔한 분석 쌤)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- 질문 텍스트 입력 영역 -->
+        <div class="relative">
+          <textarea id="promptInput" rows="3" placeholder="무엇이든 물어보세요! 예: '공으로 슛을 차면 왜 포물선을 그리며 날아가나요?', '복리는 왜 눈덩이처럼 불어나나요?'" class="w-full resize-none border-0 focus:ring-0 text-zinc-900 placeholder-zinc-400 text-base sm:text-lg p-2 outline-none"></textarea>
+        </div>
+
+        <!-- 첨부 파일 미리보기 배지 (파일/이미지 업로드 시 표시) -->
+        <div id="attachmentPreview" class="hidden px-2 pb-2">
+          <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-zinc-100 text-xs font-medium text-zinc-700 border border-zinc-200">
+            <i data-lucide="file-image" class="w-4 h-4 text-amber-600"></i>
+            <span id="attachmentName">homework_photo.png</span>
+            <button onclick="clearAttachment()" class="text-zinc-400 hover:text-zinc-700 ml-1">
+              <i data-lucide="x" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- 하단 액션 툴바 -->
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-zinc-100">
+          <div class="flex items-center gap-2">
+            <label class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 cursor-pointer transition-colors">
+              <i data-lucide="paperclip" class="w-4 h-4"></i>
+              <span>파일/사진 추가</span>
+              <input type="file" id="fileUpload" accept="image/*,.pdf,.txt" class="hidden" onchange="handleFileUpload(event)" />
+            </label>
+
+            <select id="langSelect" class="px-2.5 py-2 rounded-xl text-xs sm:text-sm font-medium text-zinc-600 hover:bg-zinc-100 bg-transparent outline-none cursor-pointer">
+              <option value="ko" selected>🇰🇷 한국어</option>
+              <option value="en">🇺🇸 English</option>
+              <option value="ja">🇯🇵 日本語</option>
+              <option value="es">🇪🇸 Español</option>
+            </select>
+          </div>
+
+          <button onclick="launchLessonFromInput()" class="inline-flex items-center gap-2 px-6 py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 active:scale-[0.99] text-white font-semibold text-sm sm:text-base shadow-md transition-all cursor-pointer">
+            <span>수업 시작하기</span>
+            <i data-lucide="arrow-right" class="w-4 h-4 text-amber-400"></i>
+          </button>
+        </div>
+      </div>
+
+      <p class="mt-3 text-xs text-zinc-400">무료로 바로 체험해 보세요 · 카드 등록 불필요 · 음성 지원</p>
+
+      <!-- 추천 주제 칩 (ahaboard의 실제 예시 반영) -->
+      <div class="mt-8 max-w-3xl mx-auto">
+        <p class="text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-3">또는 아래 주제를 눌러 바로 화이트보드 수업을 들어보세요</p>
+        <div class="flex flex-wrap items-center justify-center gap-2">
+          <button onclick="startPresetLesson('projectile')" class="px-3.5 py-2 rounded-2xl bg-white hover:bg-amber-50 border border-zinc-200 hover:border-amber-300 text-xs sm:text-sm font-medium text-zinc-700 shadow-2xs transition-all cursor-pointer">
+            🏀 <span class="text-zinc-400 font-normal">물리</span> 찬 공은 왜 곡선으로 날아갈까?
+          </button>
+          <button onclick="startPresetLesson('middleKorean')" class="archaic-hangul px-3.5 py-2 rounded-2xl bg-white hover:bg-amber-50 border border-zinc-200 hover:border-amber-300 text-xs sm:text-sm font-medium text-zinc-700 shadow-2xs transition-all cursor-pointer">
+            📜 <span class="text-zinc-400 font-normal">중세국어</span> 나랏말ᄊᆞ미 (ㆍ, ㅿ, ㆁ, ㆆ) 원리
+          </button>
+          <button onclick="startPresetLesson('compound')" class="px-3.5 py-2 rounded-2xl bg-white hover:bg-amber-50 border border-zinc-200 hover:border-amber-300 text-xs sm:text-sm font-medium text-zinc-700 shadow-2xs transition-all cursor-pointer">
+            💰 <span class="text-zinc-400 font-normal">경제</span> 복리는 왜 이렇게 빨리 불어날까?
+          </button>
+          <button onclick="startPresetLesson('photosynthesis')" class="px-3.5 py-2 rounded-2xl bg-white hover:bg-amber-50 border border-zinc-200 hover:border-amber-300 text-xs sm:text-sm font-medium text-zinc-700 shadow-2xs transition-all cursor-pointer">
+            🌿 <span class="text-zinc-400 font-normal">생물</span> 광합성 안에서는 실제로 무슨 일이 일어날까?
+          </button>
+          <button onclick="startPresetLesson('derivative')" class="px-3.5 py-2 rounded-2xl bg-white hover:bg-amber-50 border border-zinc-200 hover:border-amber-300 text-xs sm:text-sm font-medium text-zinc-700 shadow-2xs transition-all cursor-pointer">
+            📈 <span class="text-zinc-400 font-normal">수학</span> 미분(Derivative)의 진짜 의미는?
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 섹션 2: 튜터 보이스 쇼케이스 (Lulu vs Lulu Fun! 비교 체험) -->
+    <section id="tutors" class="py-16 px-4 sm:px-6 lg:px-8 max-w-6xl mx-auto border-t border-zinc-200/70">
+      <div class="text-center max-w-2xl mx-auto mb-12">
+        <span class="inline-block px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-bold mb-3">AI 튜터 보이스 라인업</span>
+        <h2 class="text-3xl sm:text-4xl font-extrabold text-zinc-900 tracking-tight mb-3">
+          같은 목소리, 전혀 다른 텐션!<br />
+          <span class="text-amber-600">Lulu Fun!</span> 쌤을 만나보세요
+        </h2>
+        <p class="text-zinc-600 text-sm sm:text-base">
+          기존 <strong>Lulu</strong>의 맑고 다정한 음색(높은 피치와 따뜻한 톤)은 그대로 유지하면서, 지루할 틈 없는 유머·비유·리액션으로 설명하는 <strong>Lulu Fun!</strong> 쌤이 추가되었습니다.
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+        <!-- 카드 1: Lulu Fun! (신규 추천) -->
+        <div id="tutorCard-lulu-fun" onclick="selectTutorById('lulu-fun')" class="tutor-card relative rounded-3xl bg-white p-6 border-2 border-amber-400 shadow-soft cursor-pointer transition-all hover:-translate-y-1">
+          <div class="absolute -top-3 right-5 px-3 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[11px] font-bold shadow-xs">
+            ✨ NEW · 추천
+          </div>
+          <div class="flex items-center gap-3 mb-4">
+            <div class="w-12 h-12 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center text-2xl shadow-2xs">
+              🥳
+            </div>
+            <div>
+              <h3 class="font-bold text-zinc-900 text-lg">Lulu Fun!</h3>
+              <p class="text-xs text-amber-700 font-semibold">룰루 목소리 + 꿀잼 예능 텐션</p>
+            </div>
+          </div>
+          <p class="text-xs sm:text-sm text-zinc-600 leading-relaxed mb-4">
+            “어렵죠? 자, 중력을 지구라는 거대한 자석 젤리라고 상상해 봐요!” 룰루의 사랑스러운 톤 그대로, 찰떡 비유와 드립으로 머리에 쏙쏙 박히게 설명해요.
+          </p>
+          <div class="flex items-center justify-between pt-3 border-t border-zinc-100">
+            <button onclick="event.stopPropagation(); previewTutorVoice('lulu-fun')" class="inline-flex items-center gap-1.5 text-xs font-bold text-amber-700 hover:text-amber-900 bg-amber-50 hover:bg-amber-100 px-3 py-1.5 rounded-xl transition-colors">
+              <i data-lucide="volume-2" class="w-3.5 h-3.5"></i>
+              <span>목소리 미리듣기</span>
+            </button>
+            <span class="tutor-status text-xs font-bold text-amber-600">선택됨 ✓</span>
+          </div>
+        </div>
+
+        <!-- 카드 2: Lulu (오리지널) -->
+        <div id="tutorCard-lulu" onclick="selectTutorById('lulu')" class="tutor-card rounded-3xl bg-white p-6 border border-zinc-200 hover:border-amber-300 shadow-2xs cursor-pointer transition-all hover:-translate-y-1">
+          <div class="flex items-center gap-3 mb-4">
+            <div class="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center text-2xl">
+              🌸
+            </div>
+            <div>
+              <h3 class="font-bold text-zinc-900 text-lg">Lulu</h3>
+              <p class="text-xs text-zinc-500 font-medium">오리지널 · 다정하고 차분함</p>
+            </div>
+          </div>
+          <p class="text-xs sm:text-sm text-zinc-600 leading-relaxed mb-4">
+            “천천히 하나씩 같이 그려볼까요?” 맑고 포근한 목소리로 기초부터 차근차근, 학생이 이해할 때까지 다정하게 기다려주는 정통 룰루 쌤입니다.
+          </p>
+          <div class="flex items-center justify-between pt-3 border-t border-zinc-100">
+            <button onclick="event.stopPropagation(); previewTutorVoice('lulu')" class="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-700 hover:text-zinc-900 bg-zinc-100 hover:bg-zinc-200 px-3 py-1.5 rounded-xl transition-colors">
+              <i data-lucide="volume-2" class="w-3.5 h-3.5"></i>
+              <span>목소리 미리듣기</span>
+            </button>
+            <span class="tutor-status text-xs font-medium text-zinc-400">선택하기</span>
+          </div>
+        </div>
+
+        <!-- 카드 3: Leo -->
+        <div id="tutorCard-leo" onclick="selectTutorById('leo')" class="tutor-card rounded-3xl bg-white p-6 border border-zinc-200 hover:border-amber-300 shadow-2xs cursor-pointer transition-all hover:-translate-y-1">
+          <div class="flex items-center gap-3 mb-4">
+            <div class="w-12 h-12 rounded-2xl bg-sky-100 text-sky-600 flex items-center justify-center text-2xl">
+              🚀
+            </div>
+            <div>
+              <h3 class="font-bold text-zinc-900 text-lg">Leo</h3>
+              <p class="text-xs text-zinc-500 font-medium">명쾌하고 활기찬 코치</p>
+            </div>
+          </div>
+          <p class="text-xs sm:text-sm text-zinc-600 leading-relaxed mb-4">
+            “좋아! 핵심 공식 딱 두 개만 잡으면 이 문제는 끝이야!” 스포츠 코치처럼 시원시원한 저음 목소리로 핵심을 짚어줍니다.
+          </p>
+          <div class="flex items-center justify-between pt-3 border-t border-zinc-100">
+            <button onclick="event.stopPropagation(); previewTutorVoice('leo')" class="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-700 hover:text-zinc-900 bg-zinc-100 hover:bg-zinc-200 px-3 py-1.5 rounded-xl transition-colors">
+              <i data-lucide="volume-2" class="w-3.5 h-3.5"></i>
+              <span>목소리 미리듣기</span>
+            </button>
+            <span class="tutor-status text-xs font-medium text-zinc-400">선택하기</span>
+          </div>
+        </div>
+
+        <!-- 카드 4: Mina -->
+        <div id="tutorCard-mina" onclick="selectTutorById('mina')" class="tutor-card rounded-3xl bg-white p-6 border border-zinc-200 hover:border-amber-300 shadow-2xs cursor-pointer transition-all hover:-translate-y-1">
+          <div class="flex items-center gap-3 mb-4">
+            <div class="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center text-2xl">
+              🎓
+            </div>
+            <div>
+              <h3 class="font-bold text-zinc-900 text-lg">Mina</h3>
+              <p class="text-xs text-zinc-500 font-medium">시험 직전 족집게 전략가</p>
+            </div>
+          </div>
+          <p class="text-xs sm:text-sm text-zinc-600 leading-relaxed mb-4">
+            “시험 출제자들이 가장 자주 파놓는 함정이 바로 여기예요.” 구조화된 노트 정리와 오답 포인트 분석에 특화된 튜터입니다.
+          </p>
+          <div class="flex items-center justify-between pt-3 border-t border-zinc-100">
+            <button onclick="event.stopPropagation(); previewTutorVoice('mina')" class="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-700 hover:text-zinc-900 bg-zinc-100 hover:bg-zinc-200 px-3 py-1.5 rounded-xl transition-colors">
+              <i data-lucide="volume-2" class="w-3.5 h-3.5"></i>
+              <span>목소리 미리듣기</span>
+            </button>
+            <span class="tutor-status text-xs font-medium text-zinc-400">선택하기</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 섹션 3: 수업 방식 소개 (From "huh?" to "aha!") -->
+    <section id="how-it-works" class="py-16 px-4 sm:px-6 lg:px-8 max-w-6xl mx-auto border-t border-zinc-200/70">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+        <div class="lg:col-span-5">
+          <span class="text-xs font-bold uppercase tracking-wider text-amber-600">How it teaches</span>
+          <h2 class="text-3xl sm:text-4xl font-extrabold text-zinc-900 mt-2 mb-4 leading-tight">
+            “음…?”이<br />
+            “아하!”로 바뀌는 순간
+          </h2>
+          <p class="text-zinc-600 text-sm sm:text-base leading-relaxed mb-6">
+            교과서가 암호문처럼 느껴지나요? 영상을 세 번 돌려봐도 이해가 안 되나요? ahaboard는 정답만 던져주지 않고, 당신이 막힌 지점을 찾아 보드에 직접 그리며 대화합니다.
+          </p>
+
+          <ul class="space-y-3.5 text-sm text-zinc-700 mb-8">
+            <li class="flex items-start gap-3">
+              <span class="w-6 h-6 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center shrink-0 font-bold text-xs mt-0.5">1</span>
+              <span><strong>실시간 판서 & 도식화:</strong> 그래프, 힘의 화살표, 퍼넷 사각형을 한 획씩 그려줍니다.</span>
+            </li>
+            <li class="flex items-start gap-3">
+              <span class="w-6 h-6 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center shrink-0 font-bold text-xs mt-0.5">2</span>
+              <span><strong>언제든 끼어들기 질문:</strong> 설명 도중 “잠깐만요, 왜 거기서 중력만 작용해요?”라고 바로 물어보세요.</span>
+            </li>
+            <li class="flex items-start gap-3">
+              <span class="w-6 h-6 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center shrink-0 font-bold text-xs mt-0.5">3</span>
+              <span><strong>복습 노트 & 3문제 퀴즈:</strong> 수업이 끝나면 깔끔한 요약 노트와 확인 퀴즈가 자동 생성됩니다.</span>
+            </li>
+          </ul>
+
+          <button onclick="startPresetLesson('projectile')" class="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 text-white text-sm font-semibold shadow-sm transition-all cursor-pointer">
+            <span>포물선 운동 수업 직접 체험하기</span>
+            <i data-lucide="play" class="w-4 h-4 fill-amber-400 text-amber-400"></i>
+          </button>
+        </div>
+
+        <!-- 인터랙티브 하이라이트 카드 프리뷰 -->
+        <div class="lg:col-span-7">
+          <div class="rounded-3xl bg-white border border-zinc-200/90 shadow-board overflow-hidden">
+            <div class="px-5 py-3 bg-zinc-50 border-b border-zinc-200/80 flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <span class="w-3 h-3 rounded-full bg-rose-400"></span>
+                <span class="w-3 h-3 rounded-full bg-amber-400"></span>
+                <span class="w-3 h-3 rounded-full bg-emerald-400"></span>
+                <span class="ml-2 text-xs font-semibold text-zinc-500">Whiteboard Preview · Projectile Motion</span>
+              </div>
+              <span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold">Lulu Fun! 쌤 판서</span>
+            </div>
+
+            <div class="p-6 whiteboard-grid">
+              <div class="font-hand text-2xl sm:text-3xl font-bold text-zinc-800 mb-3">
+                🏀 Projectile Motion (포물선 운동의 비밀!)
+              </div>
+
+              <!-- 미니 SVG 다이어그램 -->
+              <div class="bg-white/90 rounded-2xl border border-zinc-200/80 p-4 mb-4">
+                <svg viewBox="0 0 460 150" class="w-full h-auto">
+                  <!-- 테이블 -->
+                  <rect x="20" y="35" width="75" height="10" rx="3" fill="#CBD5E1"/>
+                  <rect x="45" y="45" width="12" height="90" fill="#94A3B8"/>
+                  <!-- 바닥 -->
+                  <line x1="15" y1="135" x2="440" y2="135" stroke="#334155" stroke-width="2.5" stroke-linecap="round"/>
+                  <!-- 공 A (수직 낙하) -->
+                  <circle cx="110" cy="30" r="10" fill="#F43F5E"/>
+                  <text x="105" y="15" font-size="11" font-weight="bold" fill="#E11D48">A (뚝 떨어짐)</text>
+                  <line x1="110" y1="45" x2="110" y2="122" stroke="#F43F5E" stroke-width="2" stroke-dasharray="4 4"/>
+                  <circle cx="110" cy="125" r="10" fill="#F43F5E" opacity="0.35"/>
+                  <!-- 공 B (수평 투사) -->
+                  <circle cx="145" cy="30" r="10" fill="#F59E0B"/>
+                  <text x="140" y="15" font-size="11" font-weight="bold" fill="#D97706">B (앞으로 슝!)</text>
+                  <path d="M 145 30 Q 275 30 375 125" fill="none" stroke="#F59E0B" stroke-width="2.5" stroke-dasharray="5 4"/>
+                  <circle cx="375" cy="125" r="10" fill="#F59E0B"/>
+                  <!-- 중력 화살표 -->
+                  <line x1="265" y1="58" x2="265" y2="95" stroke="#2563EB" stroke-width="2.5"/>
+                  <polygon points="265,102 260,92 270,92" fill="#2563EB"/>
+                  <text x="275" y="82" font-size="11" font-weight="bold" fill="#1D4ED8">오직 중력만 당김!</text>
+                  <!-- 핵심 배지 -->
+                  <rect x="145" y="102" width="190" height="24" rx="8" fill="#FEF3C7" stroke="#F59E0B"/>
+                  <text x="240" y="118" text-anchor="middle" font-size="11" font-weight="bold" fill="#92400E">✓ 바닥에 닿는 시간은 똑같다!</text>
+                </svg>
+              </div>
+
+              <!-- 대화 버블 예시 -->
+              <div class="space-y-2.5 text-xs sm:text-sm">
+                <div class="flex justify-end">
+                  <div class="bg-zinc-900 text-white px-3.5 py-2 rounded-2xl rounded-tr-xs max-w-xs">
+                    가만히 떨어뜨린 A가 먼저 바닥에 닿지 않나요?
+                  </div>
+                </div>
+                <div class="flex items-start gap-2.5">
+                  <div class="w-7 h-7 rounded-full bg-amber-100 flex items-center justify-center text-sm shrink-0">🥳</div>
+                  <div class="bg-amber-50 border border-amber-200/80 text-zinc-800 px-3.5 py-2.5 rounded-2xl rounded-tl-xs">
+                    <span class="font-bold text-amber-800 block text-[11px] mb-0.5">Lulu Fun! 쌤</span>
+                    땡! 함정에 빠지셨어요~ 😆 둘이 <strong>완벽히 동시에 쿵!</strong> 하고 닿아요. 손을 떠난 순간 앞뒤로 밀어주는 투명 인간은 없거든요. 오직 지구가 아래로 당기는 중력만 똑같이 일하니까요!
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 섹션 4: 과목별 보드 갤러리 -->
+    <section id="subjects" class="py-16 px-4 sm:px-6 lg:px-8 max-w-6xl mx-auto border-t border-zinc-200/70">
+      <div class="text-center max-w-2xl mx-auto mb-10">
+        <h2 class="text-3xl font-extrabold text-zinc-900 mb-3">정답만 베끼는 게 아니라, 진짜 이해하기</h2>
+        <p class="text-zinc-600 text-sm sm:text-base">수학, 물리, 화학, 생물, 경제, 역사까지 — 클릭하면 해당 과목의 화이트보드 수업이 바로 열립니다.</p>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div onclick="startPresetLesson('derivative')" class="group bg-white rounded-3xl p-6 border border-zinc-200 hover:border-amber-400 shadow-2xs hover:shadow-soft transition-all cursor-pointer">
+          <div class="flex items-center justify-between mb-3">
+            <span class="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-xs font-bold">수학 · Math</span>
+            <i data-lucide="arrow-up-right" class="w-4 h-4 text-zinc-400 group-hover:text-amber-600 transition-colors"></i>
+          </div>
+          <h3 class="font-bold text-zinc-900 text-lg mb-1.5">곡선 위의 순간 기울기 (미분)</h3>
+          <p class="text-xs sm:text-sm text-zinc-600">두 점을 한없이 가깝게 당겨서 접선이 탄생하는 순간을 그래프에 직접 그려봅니다.</p>
+        </div>
+
+        <div onclick="startPresetLesson('projectile')" class="group bg-white rounded-3xl p-6 border border-zinc-200 hover:border-amber-400 shadow-2xs hover:shadow-soft transition-all cursor-pointer">
+          <div class="flex items-center justify-between mb-3">
+            <span class="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-700 text-xs font-bold">물리 · Physics</span>
+            <i data-lucide="arrow-up-right" class="w-4 h-4 text-zinc-400 group-hover:text-amber-600 transition-colors"></i>
+          </div>
+          <h3 class="font-bold text-zinc-900 text-lg mb-1.5">포물선 운동과 자유 낙하</h3>
+          <p class="text-xs sm:text-sm text-zinc-600">수평 속도와 수직 중력을 분리해 화살표로 그리면 궤적이 한눈에 보입니다.</p>
+        </div>
+
+        <div onclick="startPresetLesson('photosynthesis')" class="group bg-white rounded-3xl p-6 border border-zinc-200 hover:border-amber-400 shadow-2xs hover:shadow-soft transition-all cursor-pointer">
+          <div class="flex items-center justify-between mb-3">
+            <span class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-xs font-bold">생물 · Biology</span>
+            <i data-lucide="arrow-up-right" class="w-4 h-4 text-zinc-400 group-hover:text-amber-600 transition-colors"></i>
+          </div>
+          <h3 class="font-bold text-zinc-900 text-lg mb-1.5">엽록체 공장: 광합성 메커니즘</h3>
+          <p class="text-xs sm:text-sm text-zinc-600">햇빛, 물, 이산화탄소가 들어가서 포도당과 산소가 나오는 과정을 도식화합니다.</p>
+        </div>
+
+        <div onclick="startPresetLesson('compound')" class="group bg-white rounded-3xl p-6 border border-zinc-200 hover:border-amber-400 shadow-2xs hover:shadow-soft transition-all cursor-pointer">
+          <div class="flex items-center justify-between mb-3">
+            <span class="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 text-xs font-bold">경제 · Economics</span>
+            <i data-lucide="arrow-up-right" class="w-4 h-4 text-zinc-400 group-hover:text-amber-600 transition-colors"></i>
+          </div>
+          <h3 class="font-bold text-zinc-900 text-lg mb-1.5">단리 vs 복리 스노우볼 곡선</h3>
+          <p class="text-xs sm:text-sm text-zinc-600">이자가 이자를 낳는 지수 곡선이 직선을 어떻게 추월하는지 비교합니다.</p>
+        </div>
+
+        <div onclick="startPresetLesson('moon')" class="group bg-white rounded-3xl p-6 border border-zinc-200 hover:border-amber-400 shadow-2xs hover:shadow-soft transition-all cursor-pointer">
+          <div class="flex items-center justify-between mb-3">
+            <span class="px-2.5 py-1 rounded-lg bg-sky-50 text-sky-700 text-xs font-bold">천문 · Astronomy</span>
+            <i data-lucide="arrow-up-right" class="w-4 h-4 text-zinc-400 group-hover:text-amber-600 transition-colors"></i>
+          </div>
+          <h3 class="font-bold text-zinc-900 text-lg mb-1.5">달의 위상 변화 (초승달~보름달)</h3>
+          <p class="text-xs sm:text-sm text-zinc-600">태양·지구·달의 위치 궤도를 위에서 내려다보며 그림자 각도를 이해합니다.</p>
+        </div>
+
+        <div onclick="startPresetLesson('punnett')" class="group bg-white rounded-3xl p-6 border border-zinc-200 hover:border-amber-400 shadow-2xs hover:shadow-soft transition-all cursor-pointer">
+          <div class="flex items-center justify-between mb-3">
+            <span class="px-2.5 py-1 rounded-lg bg-purple-50 text-purple-700 text-xs font-bold">유전 · Genetics</span>
+            <i data-lucide="arrow-up-right" class="w-4 h-4 text-zinc-400 group-hover:text-amber-600 transition-colors"></i>
+          </div>
+          <h3 class="font-bold text-zinc-900 text-lg mb-1.5">ABO 혈액형 퍼넷 사각형</h3>
+          <p class="text-xs sm:text-sm text-zinc-600">A형 엄마와 B형 아빠 사이에서 어떻게 O형 아이가 태어나는지 표로 풀어봅니다.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 섹션 5: FAQ -->
+    <section id="faq" class="py-16 px-4 sm:px-6 lg:px-8 max-w-3xl mx-auto border-t border-zinc-200/70">
+      <h2 class="text-2xl sm:text-3xl font-extrabold text-zinc-900 text-center mb-8">자주 묻는 질문</h2>
+      <div class="space-y-3">
+        <details class="group bg-white rounded-2xl border border-zinc-200 p-5" open>
+          <summary class="flex items-center justify-between font-bold text-zinc-900 cursor-pointer list-none">
+            <span>Lulu와 Lulu Fun! 쌤의 차이점은 무엇인가요?</span>
+            <i data-lucide="chevron-down" class="w-4 h-4 text-zinc-400 group-open:rotate-180 transition-transform"></i>
+          </summary>
+          <p class="mt-3 text-sm text-zinc-600 leading-relaxed">
+            두 튜터 모두 밝고 맑은 톤의 동일한 음성 프로필을 사용하지만, <strong>Lulu</strong>는 차분하고 정석적인 설명을 제공하고 <strong>Lulu Fun!</strong>은 일상 속 재치 있는 비유, 유머러스한 감탄사, 퀴즈 리액션을 더해 지루할 틈 없이 개념을 각인시켜 줍니다.
+          </p>
+        </details>
+
+        <details class="group bg-white rounded-2xl border border-zinc-200 p-5">
+          <summary class="flex items-center justify-between font-bold text-zinc-900 cursor-pointer list-none">
+            <span>숙제 정답만 알려주는 부정행위 툴인가요?</span>
+            <i data-lucide="chevron-down" class="w-4 h-4 text-zinc-400 group-open:rotate-180 transition-transform"></i>
+          </summary>
+          <p class="mt-3 text-sm text-zinc-600 leading-relaxed">
+            아니요! 특히 '숙제 힌트(Homework)' 모드에서는 정답을 바로 알려주지 않고, 학생이 스스로 다음 단계를 생각할 수 있도록 한 걸음씩 질문을 던지며 유도합니다.
+          </p>
+        </details>
+
+        <details class="group bg-white rounded-2xl border border-zinc-200 p-5">
+          <summary class="flex items-center justify-between font-bold text-zinc-900 cursor-pointer list-none">
+            <span>어떤 언어와 과목을 지원하나요?</span>
+            <i data-lucide="chevron-down" class="w-4 h-4 text-zinc-400 group-open:rotate-180 transition-transform"></i>
+          </summary>
+          <p class="mt-3 text-sm text-zinc-600 leading-relaxed">
+            한국어, 영어, 일본어, 스페인어 등 다국어를 지원하며 수업 도중에도 언어나 튜터 목소리를 자유롭게 바꿀 수 있습니다.
+          </p>
+        </details>
+      </div>
+    </section>
+
+    <!-- 푸터 -->
+    <footer class="border-t border-zinc-200/80 py-10 px-4 text-center text-xs text-zinc-500">
+      <div class="font-bold text-zinc-800 text-sm mb-1">ahaboard — Where the aha happens, on the board.</div>
+      <p>© 2026 ahaboard Interactive Tutor Studio. All rights reserved.</p>
+    </footer>
+  </main>
+
+  <!-- ===================================================================== -->
+  <!-- 실제 인터랙티브 화이트보드 수업 뷰 (화이트보드 최대화 + 미니멀 UI) -->
+  <!-- ===================================================================== -->
+  <section id="workspaceView" class="hidden fixed inset-0 z-50 bg-[#FAF9F5] flex flex-col">
+    <!-- 미니멀 상단 바: 나가기, 제목, 핵심 액션 + '···' 더보기 메뉴 -->
+    <div class="h-12 bg-white/95 backdrop-blur-xs border-b border-zinc-200/80 px-3 sm:px-5 flex items-center justify-between shrink-0 z-30">
+      <div class="flex items-center gap-2 min-w-0">
+        <button onclick="exitLesson()" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg hover:bg-zinc-100 text-zinc-600 text-xs font-semibold transition-colors cursor-pointer">
+          <i data-lucide="arrow-left" class="w-4 h-4"></i>
+          <span class="hidden sm:inline">나가기</span>
+        </button>
+        <div class="h-3.5 w-px bg-zinc-200"></div>
+        <h2 id="wsLessonTitle" class="archaic-hangul font-bold text-zinc-900 text-xs sm:text-sm truncate">
+          찬 공은 왜 곡선으로 날아갈까?
+        </h2>
+      </div>
+
+      <!-- 우측: 음성 토글 & '···' 통합 설정 메뉴 -->
+      <div class="relative flex items-center gap-1.5">
+        <button id="voiceToggleBtn" onclick="toggleVoiceMute()" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200/80 text-amber-900 text-xs font-bold cursor-pointer transition-colors">
+          <span id="voiceWave" class="flex items-end gap-0.5 h-3 opacity-30">
+            <span class="wave-bar w-0.5 bg-amber-500 rounded-full"></span>
+            <span class="wave-bar w-0.5 bg-amber-500 rounded-full"></span>
+            <span class="wave-bar w-0.5 bg-amber-500 rounded-full"></span>
+          </span>
+          <span id="voiceToggleLabel">음성 ON</span>
+        </button>
+
+        <!-- 질문하기(채팅 드로어 열기) 간략 버튼 -->
+        <button onclick="toggleChatDrawer()" id="chatToggleBtn" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-800 text-xs font-semibold cursor-pointer transition-colors">
+          <i data-lucide="message-circle" class="w-3.5 h-3.5"></i>
+          <span class="hidden sm:inline">질문</span>
+        </button>
+
+        <!-- '···' 더보기 설정 버튼 -->
+        <button onclick="toggleMoreMenu(event)" id="moreMenuBtn" aria-label="더보기 설정" class="p-1.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-800 cursor-pointer transition-colors">
+          <i data-lucide="more-horizontal" class="w-4 h-4"></i>
+        </button>
+
+        <!-- '···' 드롭다운 설정 팝오버 (튜터 변경, 펜 필기, 다시 설명, 노트 & 퀴즈 등 수납) -->
+        <div id="moreMenuDropdown" class="hidden absolute right-0 top-10 w-64 rounded-2xl bg-white shadow-xl border border-zinc-200/90 p-2 z-50 text-xs">
+          <div class="px-2.5 py-1.5 border-b border-zinc-100 mb-1">
+            <label class="block text-[11px] font-bold text-zinc-400 mb-1">선생님 목소리 & 스타일</label>
+            <select id="wsTutorSelect" onchange="selectTutorById(this.value, true); closeMoreMenu();" class="w-full text-xs font-bold bg-amber-50/70 border border-amber-200 rounded-xl px-2.5 py-1.5 text-zinc-800 outline-none cursor-pointer">
+              <option value="lulu-fun">🥳 Lulu Fun! (꿀잼 룰루 쌤)</option>
+              <option value="lulu">🌸 Lulu (다정 룰루 쌤)</option>
+              <option value="leo">🚀 Leo (열정 코치)</option>
+              <option value="mina">🎓 Mina (분석 전략)</option>
+            </select>
+          </div>
+
+          <button onclick="replayCurrentStep(); closeMoreMenu();" class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-zinc-100 text-zinc-700 font-medium text-left cursor-pointer">
+            <i data-lucide="rotate-ccw" class="w-3.5 h-3.5 text-zinc-500"></i>
+            <span>현재 단계 다시 그리기 & 듣기</span>
+          </button>
+
+          <button onclick="toggleUserPenMode(); closeMoreMenu();" id="penToolBtn" class="w-full flex items-center justify-between px-2.5 py-2 rounded-xl hover:bg-zinc-100 text-zinc-700 font-medium text-left cursor-pointer">
+            <span class="flex items-center gap-2.5">
+              <i data-lucide="pen-tool" class="w-3.5 h-3.5 text-zinc-500"></i>
+              <span>보드에 직접 펜 필기</span>
+            </span>
+            <span id="penStateTag" class="text-[10px] font-bold text-zinc-400">OFF</span>
+          </button>
+
+          <button onclick="clearUserStrokes(); closeMoreMenu();" class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-zinc-100 text-zinc-700 font-medium text-left cursor-pointer">
+            <i data-lucide="eraser" class="w-3.5 h-3.5 text-zinc-500"></i>
+            <span>내 필기 지우기</span>
+          </button>
+
+          <div class="my-1 border-t border-zinc-100"></div>
+
+          <button onclick="openNotesModal(); closeMoreMenu();" class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white font-semibold text-left cursor-pointer">
+            <i data-lucide="notebook-pen" class="w-3.5 h-3.5 text-amber-400"></i>
+            <span>요약 노트 & 확인 퀴즈 열기</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 메인 화이트보드 전체 영역 (화면 90% 이상 확보) -->
+    <div class="relative flex-1 flex overflow-hidden p-2 sm:p-3">
+      <div class="relative flex-1 rounded-2xl sm:rounded-3xl whiteboard-grid border border-zinc-200/90 shadow-board overflow-hidden flex flex-col">
+        
+        <!-- 화이트보드 캔버스 -->
+        <div id="canvasContainer" class="relative flex-1 w-full h-full">
+          <canvas id="whiteboardCanvas" class="block w-full h-full"></canvas>
+
+          <!-- 좌측 상단 플로팅 단계 알약 (최소화된 컴팩트 컨트롤) -->
+          <div class="absolute top-3 left-3 z-10 flex items-center gap-1 bg-white/90 backdrop-blur-xs px-2 py-1 rounded-full border border-zinc-200/80 shadow-2xs" id="stepPills">
+            <!-- JS로 단계 번호 동적 생성 -->
+          </div>
+
+          <!-- AI 자료 수집 & 판서 설계 중 로딩 오버레이 -->
+          <div id="boardLoadingOverlay" class="hidden absolute inset-0 z-20 bg-white/85 backdrop-blur-xs flex flex-col items-center justify-center p-6 text-center">
+            <div class="w-12 h-12 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center text-2xl mb-3 animate-bounce">
+              ✏️
+            </div>
+            <div id="loadingTutorTitle" class="font-extrabold text-zinc-900 text-base sm:text-lg mb-1">
+              Lulu Fun! 쌤이 자료를 찾고 칠판 판서를 준비 중이에요...
+            </div>
+            <p class="text-xs sm:text-sm text-zinc-500 max-w-sm">
+              핵심 개념, 정확한 원리, 예시와 도식을 정리해 단계별로 그려드릴게요!
+            </p>
+          </div>
+
+          <!-- 우측 상단 '다음 단계' 플로팅 버튼 -->
+          <div class="absolute top-3 right-3 z-10">
+            <button onclick="nextLessonStep()" id="nextStepBtn" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-zinc-900/90 hover:bg-zinc-900 text-white text-xs font-bold shadow-sm cursor-pointer transition-all">
+              <span>다음 단계</span>
+              <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-amber-400"></i>
+            </button>
+          </div>
+
+          <!-- 하단 슬림 자막 & 한 줄 빠른 질문 바 -->
+          <div class="absolute bottom-2.5 left-2.5 right-2.5 sm:left-5 sm:right-5 z-10 flex flex-col gap-1.5">
+            <div class="bg-zinc-900/88 backdrop-blur-md text-white px-3.5 py-2.5 rounded-2xl shadow-lg border border-white/10 flex items-center gap-2.5">
+              <span id="subtitleAvatar" class="text-lg shrink-0">🥳</span>
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-2">
+                  <span id="subtitleTutorName" class="text-[11px] font-bold text-amber-400">Lulu Fun!</span>
+                  <span id="subtitleStepTag" class="text-[10px] text-zinc-400">1단계</span>
+                </div>
+                <p id="subtitleText" class="archaic-hangul text-xs sm:text-sm leading-snug text-zinc-100 line-clamp-2">
+                  칠판을 준비하고 있어요...
+                </p>
+              </div>
+              <button onclick="toggleChatDrawer()" class="shrink-0 px-2.5 py-1 rounded-xl bg-white/10 hover:bg-white/20 text-[11px] font-semibold text-amber-300 cursor-pointer">
+                대화창
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 슬라이드형 Q&A 채팅 드로어 (기본 숨김 -> 필요할 때만 열어서 보드 가림 방지) -->
+      <aside id="chatDrawer" class="hidden fixed sm:absolute top-12 sm:top-3 right-0 sm:right-3 bottom-0 sm:bottom-3 w-full sm:w-[360px] bg-white/98 backdrop-blur-md sm:rounded-2xl border-l sm:border border-zinc-200 shadow-2xl z-30 flex flex-col">
+        <div class="px-4 py-2.5 border-b border-zinc-100 flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span id="chatTutorAvatar" class="text-base">🥳</span>
+            <div>
+              <div id="chatTutorTitle" class="text-xs font-bold text-zinc-900">Lulu Fun! 쌤</div>
+              <div id="chatTutorDesc" class="text-[10px] text-amber-600 font-medium truncate max-w-[200px]">자연스러운 AI 보이스 활성화</div>
+            </div>
+          </div>
+          <button onclick="toggleChatDrawer(false)" class="p-1 rounded-lg hover:bg-zinc-100 text-zinc-500 cursor-pointer">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <div id="chatMessages" class="archaic-hangul flex-1 overflow-y-auto p-3.5 space-y-2.5 text-xs sm:text-sm">
+        </div>
+
+        <div class="px-3 py-1.5 border-t border-zinc-100 bg-zinc-50/70 flex items-center gap-1.5 overflow-x-auto">
+          <button onclick="askQuickFollowUp('조금 더 쉬운 비유로 설명해 주세요!')" class="shrink-0 px-2.5 py-1 rounded-lg bg-white hover:bg-zinc-100 border border-zinc-200 text-[11px] font-medium text-zinc-700 cursor-pointer">
+            🤔 쉬운 비유
+          </button>
+          <button onclick="askQuickFollowUp('시험에 나오는 함정 포인트는?')" class="shrink-0 px-2.5 py-1 rounded-lg bg-white hover:bg-zinc-100 border border-zinc-200 text-[11px] font-medium text-zinc-700 cursor-pointer">
+            🚨 시험 함정
+          </button>
+        </div>
+
+        <form onsubmit="handleChatSubmit(event)" class="p-2.5 bg-white border-t border-zinc-100 flex items-center gap-1.5">
+          <input id="chatInput" type="text" placeholder="궁금한 점을 입력하세요..." class="archaic-hangul flex-1 px-3 py-2 rounded-xl bg-zinc-100 focus:bg-white border border-transparent focus:border-amber-400 text-xs sm:text-sm outline-none" />
+          <button type="submit" class="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white cursor-pointer">
+            <i data-lucide="send" class="w-3.5 h-3.5 text-amber-400"></i>
+          </button>
+        </form>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- 수업 요약 노트 & 3문제 미니 퀴즈 모달 -->
+  <!-- ===================================================================== -->
+  <div id="notesModal" class="hidden fixed inset-0 z-50 bg-zinc-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-xl w-full max-h-[85vh] overflow-y-auto p-6 shadow-2xl border border-zinc-200">
+      <div class="flex items-center justify-between pb-4 border-b border-zinc-100">
+        <div class="flex items-center gap-2">
+          <span class="text-xl">📒</span>
+          <h3 class="font-extrabold text-lg text-zinc-900">오늘의 화이트보드 노트 & 퀴즈</h3>
+        </div>
+        <button onclick="closeNotesModal()" class="p-1.5 rounded-xl hover:bg-zinc-100 text-zinc-500">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div id="notesModalBody" class="py-4 space-y-5 text-sm">
+        <!-- 동적 노트 및 퀴즈 렌더링 -->
+      </div>
+
+      <div class="pt-3 border-t border-zinc-100 flex justify-end gap-2">
+        <button onclick="copyLessonNotes()" class="px-4 py-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-800 text-xs font-bold cursor-pointer">
+          노트 복사하기
+        </button>
+        <button onclick="closeNotesModal()" class="px-5 py-2 rounded-xl bg-zinc-900 text-white text-xs font-bold cursor-pointer">
+          수업으로 돌아가기
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 토스트 알림 박스 (alert 대체) -->
+  <div id="toastBox" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] hidden px-4 py-2.5 rounded-2xl bg-zinc-900 text-white text-xs sm:text-sm font-semibold shadow-xl border border-white/10">
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. 전역 상태 & 튜터 보이스 프로필 (Lulu & Lulu Fun! 동일 음색 + 텐션 차별화)
+    // =========================================================================
+    const TUTORS = {
+      'lulu-fun': {
+        id: 'lulu-fun',
+        name: 'Lulu Fun!',
+        avatar: '🥳',
+        tagline: '룰루 목소리 + 꿀잼 비유 & 리액션',
+        ttsVoice: 'Leda',
+        ttsStylePrompt: 'Say cheerfully with playful energy, warm humor, and lively storytelling like a fun favorite tutor: ',
+        fallbackPitch: 1.24,
+        fallbackRate: 1.06,
+        previewText: '안녕! 나는 Lulu Fun이야! 어렵고 딱딱한 개념도 내가 찰떡같은 비유랑 칠판 그림으로 완전 재밌게 풀어줄게! 자, 같이 시작해 볼까?',
+        stylePrefix: ['오호! 완전 좋은 질문이에요! 🥳 ', '자, 여기서 꿀잼 비유 하나 나갑니다~ ✨ ', '짜잔! 핵심만 쏙 뽑아볼까요? 😆 ']
+      },
+      'lulu': {
+        id: 'lulu',
+        name: 'Lulu',
+        avatar: '🌸',
+        tagline: '다정하고 차분한 정통 룰루 쌤',
+        ttsVoice: 'Leda',
+        ttsStylePrompt: 'Say warmly, gently, and clearly like a patient and kind tutor: ',
+        fallbackPitch: 1.24,
+        fallbackRate: 0.96,
+        previewText: '안녕하세요, 룰루 쌤이에요. 궁금한 개념을 화이트보드에 차근차근 그려가며 함께 이해해 보아요.',
+        stylePrefix: ['아주 좋은 질문이에요. 차근차근 볼까요? 🌸 ', '함께 보드에 적어보면서 정리해 봐요. ', '핵심 원리는 이렇게 연결된답니다. ']
+      },
+      'leo': {
+        id: 'leo',
+        name: 'Leo',
+        avatar: '🚀',
+        tagline: '핵심만 짚어주는 에너제틱 코치',
+        ttsVoice: 'Puck',
+        ttsStylePrompt: 'Say enthusiastically and clearly like an energetic coach: ',
+        fallbackPitch: 0.95,
+        fallbackRate: 1.08,
+        previewText: '반가워! 레오 코치야. 복잡한 문제도 핵심 원리 딱 두 줄로 명쾌하게 끝내줄게!',
+        stylePrefix: ['좋아! 핵심만 딱 짚어줄게! 🚀 ', '자, 이 공식 하나면 게임 끝이야! ', '바로 원리 들어간다! ']
+      },
+      'mina': {
+        id: 'mina',
+        name: 'Mina',
+        avatar: '🎓',
+        tagline: '시험 함정까지 잡아주는 분석 전략가',
+        ttsVoice: 'Kore',
+        ttsStylePrompt: 'Say clearly, logically, and professionally like a sharp exam strategist: ',
+        fallbackPitch: 1.05,
+        fallbackRate: 1.0,
+        previewText: '안녕하세요, 미나 튜터입니다. 개념의 구조와 시험에 자주 나오는 함정 포인트까지 정확히 짚어드릴게요.',
+        stylePrefix: ['논리적으로 구조를 나눠볼게요. 🎓 ', '시험 출제자들이 자주 노리는 포인트예요. ', '핵심 조건부터 체크합시다. ']
+      }
+    };
+
+    let currentTutorId = 'lulu-fun';
+    let currentMode = 'topic';
+    let currentLesson = null;
+    let currentStepIndex = 0;
+    let isVoiceMuted = false;
+    let currentAudioEl = null;
+    let animFrameId = null;
+    let animProgress = 0;
+
+    // 사용자 직접 필기 상태
+    let isUserPenActive = false;
+    let isDrawing = false;
+    let userStrokes = [];
+    let currentStroke = null;
+
+    // =========================================================================
+    // 2. 기본 탑재 추천 수업 데이터 (즉시 실행 가능)
+    // =========================================================================
+    const LESSONS = {
+      projectile: {
+        title: '찬 공은 왜 곡선으로 날아갈까? (포물선 운동)',
+        subject: '물리 · 역학',
+        summary: [
+          '포물선 운동은 수평 방향(등속 직선 운동)과 수직 방향(중력에 의한 자유 낙하)이 동시에 합쳐진 운동입니다.',
+          '손이나 발을 떠난 뒤에는 앞으로 미는 힘이 없으므로 수평 속도는 일정하게 유지됩니다.',
+          '같은 높이에서 가만히 떨어뜨린 공 A와 수평으로 던진 공 B는 바닥에 동시에 도착합니다.'
+        ],
+        quiz: [
+          {
+            q: '책상 끝에서 공 A는 가만히 떨어뜨리고, 공 B는 수평으로 세게 던졌습니다. 어느 공이 먼저 바닥에 닿을까요?',
+            options: ['가만히 떨어진 공 A가 먼저 닿는다', '두 공이 정확히 동시에 닿는다', '멀리 날아간 공 B가 나중에 닿는다'],
+            answer: 1,
+            exp: '수직 방향으로는 두 공 모두 똑같은 중력 가속도만 받기 때문에 낙하 시간은 완벽히 같습니다!'
+          }
+        ],
+        steps: [
+          {
+            label: '1. 앞으로 가는 힘과 아래로 당기는 힘',
+            drawType: 'projectile_1',
+            narration: {
+              'lulu-fun': '자! 축구공을 뻥! 찼을 때 왜 직선으로 우주로 안 날아가고 예쁜 무지개 곡선을 그릴까요? 🥳 공이 발을 떠난 순간, 앞으로는 관성 때문에 쭉 가려는데 지구가 아래로 계속 잡아당기기 때문이에요!',
+              default: '공을 수평으로 던지거나 차면, 앞으로 나아가려는 수평 운동과 아래로 떨어지려는 수직 운동이 동시에 일어납니다.'
+            }
+          },
+          {
+            label: '2. 떨어뜨린 공 vs 던진 공 대결!',
+            drawType: 'projectile_2',
+            narration: {
+              'lulu-fun': '여기서 깜짝 퀴즈! 빨간 공 A는 그냥 뚝 떨어뜨리고, 노란 공 B는 앞으로 슝! 던졌어요. 누가 먼저 바닥에 쿵! 할까요? 정답은… 둘이 완벽히 동시에 도착합니다! 😆',
+              default: '같은 높이에서 수직으로 낙하시킨 공 A와 수평으로 투사한 공 B는 수직 방향 중력이 동일하므로 바닥에 동시에 도달합니다.'
+            }
+          },
+          {
+            label: '3. 공중에서 작용하는 유일한 힘: 중력',
+            drawType: 'projectile_3',
+            narration: {
+              'lulu-fun': '공이 날아가는 동안 투명 인간이 뒤에서 밀어줄까요? 아니죠! 오직 지구의 중력 화살표만 아래로 쭉~ 당기고 있답니다. 아하, 이제 포물선 완전 정복이죠? ✨',
+              default: '공이 공중에 떠 있는 동안 수평 방향 힘은 0이며, 오직 연직 아래 방향의 중력만 작용해 포물선 궤적을 만듭니다.'
+            }
+          }
+        ]
+      },
+      middleKorean: {
+        title: '중세 국어 소실 문자 원리 (ㆍ, ㅿ, ㆁ, ㆆ)',
+        subject: '국어사 · 훈민정음',
+        summary: [
+          '아래아(ㆍ)는 ‘아’와 ‘오’의 중간 모음으로, 16세기 둘째 음절부터 소실되기 시작해 18세기에 완전히 사라졌습니다.',
+          '반치음(ㅿ)은 ‘ㅅ’과 ‘ㅇ’ 사이의 유성 마찰음으로, ‘ᄆᆞᅀᆞᆷ → 마음’처럼 현대 국어에서 대부분 음가가 사라졌습니다.',
+          '옛이응(ㆁ)은 받침 소리 [ŋ]을 표기했고, 여린히읗(ㆆ)은 한자음 표기나 된소리 부호(ᄒᆞᇙ 배)로 쓰였습니다.'
+        ],
+        quiz: [
+          {
+            q: '중세 국어 단어 “ᄆᆞᅀᆞᆷ”이 현대 국어로 변한 형태는 무엇일까요?',
+            options: ['마음', '마을', '말씀'],
+            answer: 0,
+            exp: '아래아(ㆍ)는 ‘ㅏ/ㅡ’로 변하고, 반치음(ㅿ)은 소실되어 “마음”이 되었습니다!'
+          }
+        ],
+        steps: [
+          {
+            label: '1. 사라진 네 글자(ㆍ, ㅿ, ㆁ, ㆆ) 해부',
+            drawType: 'archaic_1',
+            narration: {
+              'lulu-fun': '세종대왕님이 만드셨지만 지금은 은퇴한 네 명의 전설적인 글자 친구들을 칠판에 소환해 볼게요! 🥳 아래아 ㆍ, 반치음 ㅿ, 옛이응 ㆁ, 여린히읗 ㆆ! 글자 하나도 안 뭉개지고 또렷하게 보이죠?',
+              default: '훈민정음 창제 당시에는 쓰였으나 현대 국어에서 사라진 대표 자모는 아래아(ㆍ), 반치음(ㅿ), 옛이응(ㆁ), 여린히읗(ㆆ)입니다.'
+            }
+          },
+          {
+            label: '2. 훈민정음 원문 표기와 변천 과정',
+            drawType: 'archaic_2',
+            narration: {
+              'lulu-fun': '자, 실제 문장에 넣어볼까요? “나랏말ᄊᆞ미 듀ᇰ귁에 달아”! 여기서 ᄊᆞ미의 아래아와 듀ᇰ귁의 꼭지 달린 옛이응 받침이 어떻게 결합되는지 보드를 딱 보세요! ✨',
+              default: '나랏말ᄊᆞ미 듀ᇰ귁에 달아에서 볼 수 있듯, 합용병서와 아래아(ㆍ), 옛이응(ㆁ)이 결합해 당시의 실제 발음을 정밀하게 표기했습니다.'
+            }
+          }
+        ]
+      },
+      compound: {
+        title: '복리는 왜 눈덩이처럼 불어날까? (단리 vs 복리)',
+        subject: '경제 · 금융수학',
+        summary: [
+          '단리는 처음 맡긴 원금에만 이자가 붙어 직선 형태로 일정하게 증가합니다.',
+          '복리는 ‘원금 + 기존 이자’ 전체에 다시 이자가 붙어 시간이 지날수록 기울기가 가팔라지는 지수 곡선을 그립니다.',
+          '72 법칙(72 ÷ 연이율)을 활용하면 자산이 2배가 되는 기간을 쉽게 계산할 수 있습니다.'
+        ],
+        quiz: [
+          {
+            q: '연이율 8% 복리로 투자할 때, 72 법칙에 따라 원금이 2배가 되는 데 걸리는 기간은 약 몇 년일까요?',
+            options: ['6년', '9년', '12년'],
+            answer: 1,
+            exp: '72 ÷ 8 = 9년! 복리의 마법 덕분에 약 9년마다 자산이 두 배씩 불어납니다.'
+          }
+        ],
+        steps: [
+          {
+            label: '1. 원금만 일하는 단리 직선',
+            drawType: 'compound_1',
+            narration: {
+              'lulu-fun': '단리는요, 처음 출근한 원금 혼자서만 매일 똑같이 일하는 거예요! 🥳 그래서 그래프가 자로 잰 듯 반듯한 직선으로 올라갑니다.',
+              default: '단리는 초기 원금에 대해서만 매 기간 동일한 이자가 발생하므로 선형적인 직선 그래프를 그립니다.'
+            }
+          },
+          {
+            label: '2. 이자가 새끼를 치는 복리 로켓 곡선!',
+            drawType: 'compound_2',
+            narration: {
+              'lulu-fun': '그런데 복리는 어제 태어난 아기 이자까지 오늘 바로 출근해서 새 이자를 벌어와요! 🚀 초반엔 비슷해 보이다가 어느 순간 로켓처럼 하늘을 뚫고 올라가는 이유가 바로 이거랍니다!',
+              default: '복리는 누적된 이자가 다시 원금에 합산되어 이자를 낳는 구조이므로 시간이 지날수록 폭발적인 지수 성장을 보입니다.'
+            }
+          }
+        ]
+      },
+      photosynthesis: {
+        title: '광합성 안에서는 실제로 무슨 일이 일어날까?',
+        subject: '생물 · 세포대사',
+        summary: [
+          '광합성은 식물 세포의 엽록체에서 빛 에너지를 화학 에너지(포도당)로 전환하는 과정입니다.',
+          '재료: 물(H₂O) + 이산화탄소(CO₂) + 빛 에너지',
+          '생성물: 포도당(C₆H₁₂O₆) + 산소(O₂)'
+        ],
+        quiz: [
+          {
+            q: '광합성 과정에서 식물이 햇빛 에너지를 이용해 최종적으로 만들어내는 양분과 기체는 무엇일까요?',
+            options: ['이산화탄소와 물', '포도당과 산소', '질소와 녹말'],
+            answer: 1,
+            exp: '물과 이산화탄소를 재료로 빛 에너지를 받아 포도당(양분)과 산소를 만들어냅니다!'
+          }
+        ],
+        steps: [
+          {
+            label: '1. 엽록체 주방에 재료 투입하기',
+            drawType: 'photo_1',
+            narration: {
+              'lulu-fun': '식물은 배달 앱을 못 쓰잖아요? 그래서 잎사귀 속 ‘엽록체’라는 초록색 주방에서 직접 밥을 지어요! 🌿 뿌리에서 온 물, 공기 중 이산화탄소, 그리고 태양 불빛을 냄비에 쏙 넣습니다!',
+              default: '식물의 엽록체는 뿌리로 흡수한 물과 기공으로 들어온 이산화탄소, 그리고 태양의 빛 에너지를 재료로 받아들입니다.'
+            }
+          },
+          {
+            label: '2. 달콤한 포도당과 신선한 산소 완성!',
+            drawType: 'photo_2',
+            narration: {
+              'lulu-fun': '보글보글 광합성 요리가 끝나면 식물 자신의 밥인 달콤한 ‘포도당’이 완성되고, 보너스로 우리가 숨 쉬는 ‘산소’를 공기 중으로 뿜어준답니다! ✨',
+              default: '빛 에너지를 통해 합성된 포도당은 식물의 에너지원으로 쓰이고, 부산물로 생성된 산소는 대기로 방출됩니다.'
+            }
+          }
+        ]
+      },
+      derivative: {
+        title: '미분(Derivative)의 진짜 의미는 무엇일까?',
+        subject: '수학 · 미적분',
+        summary: [
+          '평균변화율은 곡선 위의 두 점을 이은 직선(할선)의 기울기입니다.',
+          '두 점 사이의 간격(Δx)을 0에 한없이 가깝게 줄이면 한 점에서의 접선 기울기(순간변화율 = 미분계수)가 됩니다.',
+          '자동차의 계기판 속도가 바로 시간에 따른 거리의 미분값입니다.'
+        ],
+        quiz: [
+          {
+            q: '곡선 위의 두 점 사이 간격 Δx를 0으로 한없이 가깝게 보낼 때 얻어지는 직선은 무엇일까요?',
+            options: ['그 점에서의 접선', 'x축과 평행한 수평선', '원점을 지나는 대각선'],
+            answer: 0,
+            exp: '두 점이 한 점으로 겹치면서 그 순간의 기울기를 나타내는 접선이 됩니다!'
+          }
+        ],
+        steps: [
+          {
+            label: '1. 두 점을 이은 평균 기울기에서 출발',
+            drawType: 'deriv_1',
+            narration: {
+              'lulu-fun': '곡선은 계속 휘어져서 기울기가 매 순간 바뀌잖아요? 그래서 일단 곡선 위의 두 점을 콕콕 찍어서 직선으로 연결한 ‘평균 기울기’부터 시작해 볼게요! 🥳',
+              default: '곡선 위의 두 점을 연결한 직선의 기울기는 두 구간 사이의 평균변화율을 의미합니다.'
+            }
+          },
+          {
+            label: '2. 간격을 0으로 줄이면 탄생하는 순간 접선!',
+            drawType: 'deriv_2',
+            narration: {
+              'lulu-fun': '자, 이제 오른쪽 점을 왼쪽 점 옆으로 쭈욱~ 밀어서 간격을 0에 가깝게 붙여보세요! 딱 스치는 ‘접선’이 되죠? 이게 바로 그 순간의 진짜 속도, 미분이에요! ✨',
+              default: '두 점의 간격을 극한으로 줄이면 할선이 접선으로 수렴하며, 이 접선의 기울기가 바로 미분계수입니다.'
+            }
+          }
+        ]
+      },
+      moon: {
+        title: '달의 모양은 왜 매일 바뀔까? (달의 위상 변화)',
+        subject: '지구과학 · 천문',
+        summary: [
+          '달은 스스로 빛을 내지 않고 태양 빛을 반사하여 빛납니다.',
+          '달이 지구를 공전하면서 태양·지구·달의 상대적 위치가 바뀌기 때문에 지구에서 보이는 밝은 면의 비율이 달라집니다.',
+          '삭(안 보임) → 초승달 → 상현달 → 보름달(망) → 하현달 → 그믐달 순서로 약 29.5일 주기로 변합니다.'
+        ],
+        quiz: [
+          {
+            q: '지구에서 보름달(망)을 볼 수 있을 때, 태양-지구-달의 배열 순서는 어떻게 될까요?',
+            options: ['태양 - 달 - 지구', '태양 - 지구 - 달', '달 - 태양 - 지구'],
+            answer: 1,
+            exp: '지구가 태양과 달 사이에 있을 때, 태양 빛을 정면으로 받는 달의 둥근 전체 면을 볼 수 있습니다!'
+          }
+        ],
+        steps: [
+          {
+            label: '1. 태양-지구-달 공전 궤도와 위상 변화',
+            drawType: 'moon_1',
+            narration: {
+              'lulu-fun': '달님이 다이어트를 해서 모양이 바뀌는 게 아니에요! 🥳 오른쪽에서 태양이 손전등을 비추고 있을 때, 달이 지구 주변을 빙글빙글 돌면서 우리 눈에 보이는 밝은 부분만 달라지는 거랍니다!',
+              default: '달은 항상 태양을 향한 반쪽만 밝게 빛나며, 지구 주위를 공전하는 위치에 따라 지구에서 관측되는 밝은 영역의 모양이 변합니다.'
+            }
+          }
+        ]
+      },
+      punnett: {
+        title: 'A형 엄마와 B형 아빠 사이에서 O형이 태어나는 이유',
+        subject: '생명과학 · 유전',
+        summary: [
+          'ABO 혈액형은 A, B, O 세 가지 대립유전자의 조합으로 결정되며 O는 열성 유전자입니다.',
+          '엄마가 AO(표현형 A형), 아빠가 BO(표현형 B형)라면 각각 O 유전자를 하나씩 물려줄 수 있습니다.',
+          '퍼넷 사각형의 4칸 중 1칸(25% 확률)에서 OO 유전자형이 만들어져 O형 아이가 태어납니다.'
+        ],
+        quiz: [
+          {
+            q: '유전자형이 AO인 엄마와 BO인 아빠 사이에서 O형(OO) 아이가 태어날 확률은 몇 %일까요?',
+            options: ['0%', '25%', '50%'],
+            answer: 1,
+            exp: '퍼넷 사각형 4가지 조합(AB, AO, BO, OO) 중 OO가 나올 확률은 1/4, 즉 25%입니다!'
+          }
+        ],
+        steps: [
+          {
+            label: '1. 퍼넷 사각형으로 4가지 유전자 조합 풀기',
+            drawType: 'punnett_1',
+            narration: {
+              'lulu-fun': '“어? 엄마도 A형, 아빠도 B형인데 왜 나는 O형이지?” 비밀은 숨어 있던 O 유전자에 있어요! 🥳 칠판에 빙고 칸처럼 퍼넷 사각형을 그려보면 O형이 짠! 하고 나타납니다!',
+              default: '부모가 각각 열성 대립유전자 O를 보유한 AO, BO 유전자형일 경우, 퍼넷 사각형을 통해 AB, A, B, O 네 가지 혈액형이 모두 나올 수 있음을 확인할 수 있습니다.'
+            }
+          }
+        ]
+      }
+    };
+
+    // =========================================================================
+    // 3. UI 상호작용 제어 (모드, 튜터 선택, 드롭다운 메뉴, 토스트)
+    // =========================================================================
+    function setMode(mode) {
+      currentMode = mode;
+      document.querySelectorAll('.mode-btn').forEach(btn => {
+        btn.classList.remove('bg-white', 'text-zinc-900', 'shadow-xs');
+        btn.classList.add('text-zinc-600');
+      });
+      const activeBtn = document.getElementById(`mode-${mode}`);
+      if (activeBtn) {
+        activeBtn.classList.add('bg-white', 'text-zinc-900', 'shadow-xs');
+        activeBtn.classList.remove('text-zinc-600');
+      }
+    }
+
+    function selectTutorById(tutorId, announceInWorkspace = false) {
+      if (!TUTORS[tutorId]) return;
+      currentTutorId = tutorId;
+      const tutor = TUTORS[tutorId];
+
+      // 헤더 & 메인 & 워크스페이스 셀렉트 동기화
+      const headerName = document.getElementById('headerTutorName');
+      if (headerName) headerName.textContent = `${tutor.name} (${tutor.id === 'lulu-fun' ? '꿀잼 룰루 쌤' : tutor.tagline.split(' ')[0]})`;
+
+      const quickSel = document.getElementById('quickTutorSelect');
+      if (quickSel) quickSel.value = tutorId;
+
+      const wsSel = document.getElementById('wsTutorSelect');
+      if (wsSel) wsSel.value = tutorId;
+
+      const chatAvatar = document.getElementById('chatTutorAvatar');
+      const chatTitle = document.getElementById('chatTutorTitle');
+      const chatDesc = document.getElementById('chatTutorDesc');
+      if (chatAvatar) chatAvatar.textContent = tutor.avatar;
+      if (chatTitle) chatTitle.textContent = `${tutor.name} 쌤`;
+      if (chatDesc) chatDesc.textContent = tutor.tagline;
+
+      // 랜딩 페이지 튜터 카드 하이라이트 갱신
+      document.querySelectorAll('.tutor-card').forEach(card => {
+        card.classList.remove('border-2', 'border-amber-400', 'shadow-soft');
+        card.classList.add('border', 'border-zinc-200');
+        const status = card.querySelector('.tutor-status');
+        if (status) {
+          status.textContent = '선택하기';
+          status.className = 'tutor-status text-xs font-medium text-zinc-400';
+        }
+      });
+
+      const activeCard = document.getElementById(`tutorCard-${tutorId}`);
+      if (activeCard) {
+        activeCard.classList.remove('border', 'border-zinc-200');
+        activeCard.classList.add('border-2', 'border-amber-400', 'shadow-soft');
+        const status = activeCard.querySelector('.tutor-status');
+        if (status) {
+          status.textContent = '선택됨 ✓';
+          status.className = 'tutor-status text-xs font-bold text-amber-600';
+        }
+      }
+
+      if (announceInWorkspace && currentLesson) {
+        replayCurrentStep();
+      } else {
+        showToast(`${tutor.avatar} ${tutor.name} 선생님이 선택되었습니다!`);
+      }
+    }
+
+    function openTutorModal() {
+      const section = document.getElementById('tutors');
+      if (section) section.scrollIntoView({ behavior: 'smooth' });
+    }
+
+    function handleFileUpload(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      document.getElementById('attachmentName').textContent = file.name;
+      document.getElementById('attachmentPreview').classList.remove('hidden');
+      showToast(`📎 "${file.name}" 파일이 첨부되었습니다!`);
+    }
+
+    function clearAttachment() {
+      const input = document.getElementById('fileUpload');
+      if (input) input.value = '';
+      document.getElementById('attachmentPreview').classList.add('hidden');
+    }
+
+    function toggleMoreMenu(e) {
+      if (e) e.stopPropagation();
+      const menu = document.getElementById('moreMenuDropdown');
+      if (menu) menu.classList.toggle('hidden');
+    }
+
+    function closeMoreMenu() {
+      const menu = document.getElementById('moreMenuDropdown');
+      if (menu) menu.classList.add('hidden');
+    }
+
+    function toggleChatDrawer(forceState) {
+      const drawer = document.getElementById('chatDrawer');
+      if (!drawer) return;
+      if (typeof forceState === 'boolean') {
+        drawer.classList.toggle('hidden', !forceState);
+      } else {
+        drawer.classList.toggle('hidden');
+      }
+    }
+
+    function showToast(msg) {
+      const box = document.getElementById('toastBox');
+      if (!box) return;
+      box.textContent = msg;
+      box.classList.remove('hidden');
+      clearTimeout(box._timer);
+      box._timer = setTimeout(() => box.classList.add('hidden'), 2600);
+    }
+
+    // =========================================================================
+    // 4. 자연스러운 AI 음성 합성 (Gemini 2.5 Flash TTS + PCM-to-WAV 변환)
+    // =========================================================================
+    function toggleVoiceMute() {
+      isVoiceMuted = !isVoiceMuted;
+      const label = document.getElementById('voiceToggleLabel');
+      const wave = document.getElementById('voiceWave');
+      if (isVoiceMuted) {
+        stopCurrentAudio();
+        if (label) label.textContent = '음성 OFF';
+        if (wave) wave.classList.add('opacity-30');
+      } else {
+        if (label) label.textContent = '음성 ON';
+        showToast('🔊 AI 튜터 음성이 켜졌습니다.');
+      }
+    }
+
+    function stopCurrentAudio() {
+      if (currentAudioEl) {
+        currentAudioEl.pause();
+        currentAudioEl = null;
+      }
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+      const wave = document.getElementById('voiceWave');
+      if (wave) wave.classList.add('opacity-30');
+    }
+
+    function previewTutorVoice(tutorId) {
+      selectTutorById(tutorId, false);
+      const tutor = TUTORS[tutorId];
+      speakText(tutor.previewText, tutorId);
+    }
+
+    async function speakText(text, overrideTutorId = null) {
+      if (isVoiceMuted || !text) return;
+      stopCurrentAudio();
+
+      const tutor = TUTORS[overrideTutorId || currentTutorId];
+      const wave = document.getElementById('voiceWave');
+      if (wave) wave.classList.remove('opacity-30');
+
+      const apiKey = "";
+      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${apiKey}`;
+      const payload = {
+        contents: [{
+          parts: [{ text: `${tutor.ttsStylePrompt}${text}` }]
+        }],
+        generationConfig: {
+          responseModalities: ["AUDIO"],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName: tutor.ttsVoice }
+            }
+          }
+        },
+        model: "gemini-2.5-flash-preview-tts"
+      };
+
+      try {
+        const response = await fetch(apiUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        if (!response.ok) throw new Error('TTS API failed');
+
+        const result = await response.json();
+        const part = result?.candidates?.[0]?.content?.parts?.[0];
+        const audioData = part?.inlineData?.data;
+        const mimeType = part?.inlineData?.mimeType || '';
+
+        if (audioData && mimeType.startsWith('audio/')) {
+          const rateMatch = mimeType.match(/rate=(\d+)/);
+          const sampleRate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
+          const pcmBytes = base64ToUint8Array(audioData);
+          const pcm16 = new Int16Array(pcmBytes.buffer);
+          const wavBlob = pcmToWav(pcm16, sampleRate);
+          const audioUrl = URL.createObjectURL(wavBlob);
+
+          const audio = new Audio(audioUrl);
+          currentAudioEl = audio;
+          audio.onended = () => {
+            if (wave) wave.classList.add('opacity-30');
+            URL.revokeObjectURL(audioUrl);
+          };
+          await audio.play();
+          return;
+        }
+      } catch (e) {
+        // API 호출 실패 시 브라우저 음성 폴백
+      }
+
+      // 폴백 Web Speech API
+      if ('speechSynthesis' in window) {
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = 'ko-KR';
+        utter.pitch = tutor.fallbackPitch;
+        utter.rate = tutor.fallbackRate;
+        utter.onend = () => {
+          if (wave) wave.classList.add('opacity-30');
+        };
+        window.speechSynthesis.speak(utter);
+      }
+    }
+
+    function base64ToUint8Array(base64) {
+      const bin = atob(base64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return bytes;
+    }
+
+    function pcmToWav(pcm16, sampleRate) {
+      const numChannels = 1;
+      const byteRate = sampleRate * numChannels * 2;
+      const blockAlign = numChannels * 2;
+      const dataSize = pcm16.length * 2;
+      const buffer = new ArrayBuffer(44 + dataSize);
+      const view = new DataView(buffer);
+
+      const writeStr = (offset, str) => {
+        for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+      };
+
+      writeStr(0, 'RIFF');
+      view.setUint32(4, 36 + dataSize, true);
+      writeStr(8, 'WAVE');
+      writeStr(12, 'fmt ');
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, numChannels, true);
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, byteRate, true);
+      view.setUint16(32, blockAlign, true);
+      view.setUint16(34, 16, true);
+      writeStr(36, 'data');
+      view.setUint32(40, dataSize, true);
+
+      let offset = 44;
+      for (let i = 0; i < pcm16.length; i++, offset += 2) {
+        view.setInt16(offset, pcm16[i], true);
+      }
+      return new Blob([buffer], { type: 'audio/wav' });
+    }
+
+    // =========================================================================
+    // 6. 수업 시작 및 워크스페이스 전환 (무제한 질문 AI 자료수집 + 칠판 판서 생성)
+    // =========================================================================
+    function startQuickDemo() {
+      startPresetLesson('projectile');
+    }
+
+    async function launchLessonFromInput() {
+      const raw = document.getElementById('promptInput').value.trim();
+      if (!raw) {
+        startPresetLesson('projectile');
+        return;
+      }
+
+      const lower = raw.toLowerCase();
+      if (raw.length < 18 && (lower === '중세국어' || lower === '포물선' || lower === '복리' || lower === '광합성' || lower === '미분')) {
+        if (lower === '중세국어') return startPresetLesson('middleKorean', raw);
+        if (lower === '포물선') return startPresetLesson('projectile', raw);
+        if (lower === '복리') return startPresetLesson('compound', raw);
+        if (lower === '광합성') return startPresetLesson('photosynthesis', raw);
+        if (lower === '미분') return startPresetLesson('derivative', raw);
+      }
+
+      // 어떤 질문이든 AI + Google Search 그라운딩으로 심층 자료수집 후 칠판 판서 커리큘럼 생성
+      openLoadingWorkspace(raw);
+      const generatedLesson = await fetchDynamicBoardLesson(raw);
+      openLessonWorkspace(generatedLesson, raw);
+    }
+
+    function openLoadingWorkspace(question) {
+      const tutor = TUTORS[currentTutorId];
+      document.getElementById('workspaceView').classList.remove('hidden');
+      document.getElementById('chatDrawer').classList.add('hidden');
+      document.getElementById('wsLessonTitle').textContent = question;
+      document.getElementById('loadingTutorTitle').textContent = `${tutor.avatar} ${tutor.name} 쌤이 자료를 수집하고 칠판 판서를 짜고 있어요...`;
+      document.getElementById('boardLoadingOverlay').classList.remove('hidden');
+      resizeCanvas();
+    }
+
+    async function fetchDynamicBoardLesson(question) {
+      const tutor = TUTORS[currentTutorId];
+      const langCode = document.getElementById('langSelect')?.value || 'ko';
+      const langName = langCode === 'en' ? 'English' : langCode === 'ja' ? 'Japanese' : langCode === 'es' ? 'Spanish' : 'Korean';
+
+      const systemPrompt = `당신은 ahaboard의 최고 인기 화이트보드 AI 튜터 "${tutor.name}"입니다.
+사용자의 어떤 질문이든 Google Search를 통해 정확한 사실과 학술적·실용적 개념을 충분히 수집한 뒤, 실제 화이트보드에 단계별로 판서(글씨 + 핵심 도식)하면서 개념을 완벽히 이해시켜 주세요.
+- 튜터 스타일: ${tutor.id === 'lulu-fun' ? 'Lulu와 같은 밝은 톤이지만 유머러스한 감탄사, 찰떡 비유, 재치 있는 설명으로 지루할 틈 없이 개념을 정확히 전달' : tutor.tagline}
+- 학습 모드: ${currentMode} (topic: 개념 완전 정복, exam: 시험 핵심·함정 분석, homework: 단계별 사고 유도)
+- 응답 언어: ${langName} (중세 국어 질문 시 옛한글 ㆍ, ㅿ, ㆁ, ㆆ 유니코드를 뭉개짐 없이 정확히 표기할 것)
+반드시 아래 JSON 형식으로만 응답하세요(마크다운 코드블록 없이 순수 JSON만 출력):
+{
+  "title": "칠판 상단에 적을 명확한 수업 제목",
+  "subject": "과목명 (예: 물리 · 역학, 국어사 · 중세 국어, 세계사 등)",
+  "summary": ["핵심 개념 요약 1", "핵심 개념 요약 2", "핵심 개념 요약 3"],
+  "quiz": [
+    {
+      "q": "개념 이해를 확인하는 객관식 문제",
+      "options": ["보기 1", "보기 2", "보기 3"],
+      "answer": 0,
+      "exp": "정답 해설"
+    }
+  ],
+  "steps": [
+    {
+      "label": "1. 개념의 핵심 정의",
+      "narration": {
+        "lulu-fun": "Lulu Fun! 스타일의 생생하고 재치 있는 개념 설명 대본 (구체적 원리 포함)",
+        "default": "차분하고 명확한 개념 설명 대본 (구체적 원리 포함)"
+      },
+      "board": {
+        "heading": "1단계 칠판 소제목",
+        "bullets": ["칠판에 적을 핵심 개념 줄 1", "칠판에 적을 핵심 개념 줄 2", "칠판에 적을 예시/공식 줄 3"],
+        "diagram": {
+          "type": "flow",
+          "leftTitle": "원인 / 개념 A",
+          "leftSub": "핵심 특징 요약",
+          "arrowLabel": "작용 원리",
+          "rightTitle": "결과 / 개념 B",
+          "rightSub": "도출되는 결론"
+        },
+        "callout": "💡 한 줄 핵심 정리 박스 문구"
+      }
+    },
+    {
+      "label": "2. 원리 해부 & 비교",
+      "narration": {
+        "lulu-fun": "2단계 심화 원리와 비유 설명 대본",
+        "default": "2단계 심화 원리와 구조 설명 대본"
+      },
+      "board": {
+        "heading": "2단계 칠판 소제목",
+        "bullets": ["상세 메커니즘 설명 1", "상세 메커니즘 설명 2", "실제 적용 예시"],
+        "diagram": {
+          "type": "compare",
+          "leftTitle": "비교 대상 1 (또는 기존 오해)",
+          "leftSub": "특징 및 한계점",
+          "arrowLabel": "VS",
+          "rightTitle": "비교 대상 2 (또는 진짜 원리)",
+          "rightSub": "핵심 차이점"
+        },
+        "callout": "✨ 아하! 결정적 이해 포인트"
+      }
+    },
+    {
+      "label": "3. 실전 적용 & 함정 주의",
+      "narration": {
+        "lulu-fun": "3단계 실전 응용과 주의할 함정 설명 대본",
+        "default": "3단계 실전 응용과 핵심 정리 대본"
+      },
+      "board": {
+        "heading": "3단계 실전 응용 & 정리",
+        "bullets": ["실전 적용법 1", "자주 틀리는 함정 포인트", "완벽 마스터 체크리스트"],
+        "diagram": {
+          "type": "flow",
+          "leftTitle": "문제 상황",
+          "leftSub": "주어진 단서 파악",
+          "arrowLabel": "핵심 공식 적용",
+          "rightTitle": "정확한 해답",
+          "rightSub": "논리적 결론 도달"
+        },
+        "callout": "🎯 오늘 수업 마스터 완료!"
+      }
+    }
+  ]
+}`;
+
+      const apiKey = "";
+      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+      const payload = {
+        contents: [{ parts: [{ text: `다음 질문에 대해 풍부한 자료를 바탕으로 개념을 정확하고 깊이 있게 알려주는 3단계 화이트보드 수업을 만들어 주세요: "${question}"` }] }],
+        tools: [{ "google_search": {} }],
+        systemInstruction: { parts: [{ text: systemPrompt }] }
+      };
+
+      const delays = [1000, 2000, 4000];
+      for (let attempt = 0; attempt <= delays.length; attempt++) {
+        try {
+          const response = await fetch(apiUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const result = await response.json();
+          const rawText = result?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+          const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+          if (jsonMatch) {
+            const parsed = JSON.parse(jsonMatch[0]);
+            if (parsed && Array.isArray(parsed.steps) && parsed.steps.length > 0) {
+              parsed.steps.forEach(s => { s.drawType = 'rich_board'; });
+              return parsed;
+            }
+          }
+          break;
+        } catch (err) {
+          if (attempt < delays.length) {
+            await new Promise(r => setTimeout(r, delays[attempt]));
+          }
+        }
+      }
+
+      return buildFallbackRichLesson(question);
+    }
+
+    function buildFallbackRichLesson(question) {
+      return {
+        title: question,
+        subject: '핵심 개념 탐구 · Whiteboard',
+        summary: [
+          `주제: ${question}`,
+          '개념의 정의 → 작동 원리 → 실제 적용의 3단계로 구조화하여 이해합니다.',
+          '핵심 인과관계를 화이트보드 도식으로 연결하면 응용 문제도 쉽게 풀립니다.'
+        ],
+        quiz: [
+          {
+            q: `"${question}" 개념을 가장 정확하게 이해한 태도는 무엇일까요?`,
+            options: ['단어 뜻만 대충 외우고 넘어간다', '원인과 결과의 연결 구조를 그림으로 그려 설명할 수 있다', '예외 사례만 암기한다'],
+            answer: 1,
+            exp: '개념의 정의와 작동 원리를 도식으로 연결해 설명할 수 있어야 진짜 내 지식이 됩니다!'
+          }
+        ],
+        steps: [
+          {
+            label: '1. 개념의 핵심 정의',
+            narration: {
+              'lulu-fun': `자, "${question}"! 이름만 들으면 살짝 낯설 수 있지만 껍질을 까보면 완전 단순해요! 🥳 칠판에 먼저 핵심 정의부터 쓱쓱 적어볼게요!`,
+              default: `"${question}"의 가장 기본이 되는 핵심 정의와 구성 요소를 화이트보드에 정리해 보겠습니다.`
+            },
+            drawType: 'rich_board',
+            board: {
+              heading: `1단계: "${question}" 핵심 개념 잡기`,
+              bullets: [
+                '• 핵심 정의: 현상이나 원리를 설명하는 가장 기본적인 약속과 규칙',
+                '• 구성 요소: ① 시작 조건(원인)  →  ② 변화 과정  →  ③ 최종 결과',
+                '• 왜 중요할까? 모든 심화 개념과 문제 풀이의 출발점이 되기 때문!'
+              ],
+              diagram: {
+                type: 'flow',
+                leftTitle: '기초 조건 (Input)',
+                leftSub: '정의와 전제 조건 확인',
+                arrowLabel: '핵심 원리 작용',
+                rightTitle: '개념 도출 (Output)',
+                rightSub: '명확한 규칙과 성질 성립'
+              },
+              callout: '💡 정의를 내 말로 한 문장으로 바꿀 수 있으면 절반은 성공!'
+            }
+          },
+          {
+            label: '2. 작동 원리와 비교',
+            narration: {
+              'lulu-fun': `두 번째 단계! 이제 이게 실제로 어떻게 움직이는지 해부해 볼까요? ✨ 흔히 헷갈리는 오해랑 진짜 원리를 나란히 비교하면 머릿속에 찰칵! 찍힐 거예요!`,
+              default: '두 번째 단계에서는 이 개념이 실제로 작동하는 메커니즘과 흔히 혼동하기 쉬운 개념과의 차이점을 비교합니다.'
+            },
+            drawType: 'rich_board',
+            board: {
+              heading: '2단계: 작동 메커니즘 & 오개념 비교',
+              bullets: [
+                '• 핵심 원리: 변수가 변할 때 일정한 규칙에 따라 결과가 연동됨',
+                '• 흔한 착각: 겉모습만 보고 단순 비례하거나 같다고 오해하는 경우',
+                '• 구별 기준: 기준점과 조건이 고정인지 변하는지 먼저 체크하기!'
+              ],
+              diagram: {
+                type: 'compare',
+                leftTitle: '흔한 오해 (착각)',
+                leftSub: '표면적인 현상만 단순 암기',
+                arrowLabel: 'VS',
+                rightTitle: '진짜 원리 (핵심)',
+                rightSub: '인과관계와 조건 변화 이해'
+              },
+              callout: '✨ "왜 이렇게 변할까?" 질문 하나만 던지면 원리가 보입니다!'
+            }
+          }
+        ]
+      };
+    }
+
+    function startPresetLesson(key, userCustomPrompt = null) {
+      const lesson = LESSONS[key];
+      if (!lesson) return;
+      openLessonWorkspace(lesson, userCustomPrompt || lesson.title);
+    }
+
+    function openLessonWorkspace(lesson, initialUserText) {
+      currentLesson = lesson;
+      currentStepIndex = 0;
+      userStrokes = [];
+
+      document.getElementById('boardLoadingOverlay').classList.add('hidden');
+      document.getElementById('workspaceView').classList.remove('hidden');
+      document.getElementById('chatDrawer').classList.add('hidden');
+      document.getElementById('wsLessonTitle').textContent = lesson.title;
+
+      // 채팅 초기화
+      const chatBox = document.getElementById('chatMessages');
+      chatBox.innerHTML = '';
+      appendChatMessage('user', initialUserText);
+
+      renderStepPills();
+      setupCanvasEvents();
+      resizeCanvas();
+      goToStep(0);
+    }
+
+    function exitLesson() {
+      stopCurrentAudio();
+      cancelAnimationFrame(animFrameId);
+      document.getElementById('workspaceView').classList.add('hidden');
+    }
+
+    function resetToLanding() {
+      exitLesson();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    // =========================================================================
+    // 7. 단계별 화이트보드 판서 & 애니메이션 엔진
+    // =========================================================================
+    function renderStepPills() {
+      const container = document.getElementById('stepPills');
+      container.innerHTML = '';
+      currentLesson.steps.forEach((step, idx) => {
+        const btn = document.createElement('button');
+        btn.textContent = `${idx + 1}`;
+        btn.title = step.label;
+        btn.onclick = () => goToStep(idx);
+        btn.className = idx === currentStepIndex
+          ? 'w-6 h-6 rounded-full bg-zinc-900 text-white text-xs font-bold shadow-2xs cursor-pointer transition-all flex items-center justify-center'
+          : 'w-6 h-6 rounded-full hover:bg-zinc-200/80 text-zinc-500 text-xs font-semibold cursor-pointer transition-all flex items-center justify-center';
+        container.appendChild(btn);
+      });
+    }
+
+    function goToStep(index) {
+      if (!currentLesson || index < 0 || index >= currentLesson.steps.length) return;
+      currentStepIndex = index;
+      renderStepPills();
+
+      const step = currentLesson.steps[index];
+      const narrationText = step.narration[currentTutorId] || step.narration.default;
+
+      updateSubtitle(narrationText);
+      appendChatMessage('tutor', narrationText);
+      speakText(narrationText);
+
+      // 다음 단계 버튼 상태 업데이트
+      const nextBtn = document.getElementById('nextStepBtn');
+      if (index >= currentLesson.steps.length - 1) {
+        nextBtn.innerHTML = `<span>노트 & 퀴즈</span> <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-400"></i>`;
+        nextBtn.onclick = openNotesModal;
+      } else {
+        nextBtn.innerHTML = `<span>다음 단계</span> <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-amber-400"></i>`;
+        nextBtn.onclick = nextLessonStep;
+      }
+      lucide.createIcons();
+
+      // 화이트보드 드로잉 애니메이션 시작
+      startBoardAnimation();
+    }
+
+    function nextLessonStep() {
+      if (currentStepIndex < currentLesson.steps.length - 1) {
+        goToStep(currentStepIndex + 1);
+      } else {
+        openNotesModal();
+      }
+    }
+
+    function replayCurrentStep() {
+      const step = currentLesson.steps[currentStepIndex];
+      const narrationText = step.narration[currentTutorId] || step.narration.default;
+      speakText(narrationText);
+      startBoardAnimation();
+    }
+
+    function updateSubtitle(text) {
+      const tutor = TUTORS[currentTutorId];
+      document.getElementById('subtitleAvatar').textContent = tutor.avatar;
+      document.getElementById('subtitleTutorName').textContent = tutor.name;
+      document.getElementById('subtitleStepTag').textContent = currentLesson.steps[currentStepIndex].label;
+      document.getElementById('subtitleText').textContent = text;
+    }
+
+    // =========================================================================
+    // 8. HTML5 Canvas 반응형 화이트보드 렌더링 & 사용자 직접 필기
+    // =========================================================================
+    function resizeCanvas() {
+      const container = document.getElementById('canvasContainer');
+      const canvas = document.getElementById('whiteboardCanvas');
+      if (!container || !canvas) return;
+      const dpr = window.devicePixelRatio || 1;
+      const rect = container.getBoundingClientRect();
+      canvas.width = rect.width * dpr;
+      canvas.height = rect.height * dpr;
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+    }
+
+    function startBoardAnimation() {
+      cancelAnimationFrame(animFrameId);
+      animProgress = 0;
+      const animate = () => {
+        animProgress += 0.028;
+        if (animProgress > 1) animProgress = 1;
+        renderBoardFrame(animProgress);
+        if (animProgress < 1) {
+          animFrameId = requestAnimationFrame(animate);
+        }
+      };
+      animate();
+    }
+
+    function renderBoardFrame(progress) {
+      const container = document.getElementById('canvasContainer');
+      const canvas = document.getElementById('whiteboardCanvas');
+      if (!container || !canvas || !currentLesson) return;
+
+      const ctx = canvas.getContext('2d');
+      const w = container.clientWidth;
+      const h = container.clientHeight - 72; // 하단 슬림 자막 공간 제외
+      ctx.clearRect(0, 0, w, h + 100);
+
+      const step = currentLesson.steps[currentStepIndex];
+
+      // 상단 보드 제목 판서 (옛한글 뭉개짐 방지 폰트 스택 적용)
+      ctx.save();
+      ctx.font = 'bold 18px "Noto Serif KR", "Noto Sans KR", "HCR Batang", "Malgun Gothic", sans-serif';
+      ctx.fillStyle = '#18181B';
+      ctx.fillText(`✏️ ${currentLesson.title}`, 24, 66);
+
+      // 형광펜 밑줄
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)';
+      ctx.lineWidth = 7;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(24, 72);
+      ctx.lineTo(24 + Math.min(w - 60, 340) * progress, 72);
+      ctx.stroke();
+
+      // 각 레슨 유형별 다이어그램 렌더링
+      const type = step.drawType;
+
+      if (type === 'rich_board' && step.board) {
+        drawRichChalkboardLesson(ctx, w, h, progress, step.board);
+      } else if (type.startsWith('archaic')) {
+        drawArchaicKoreanDiagram(ctx, w, h, progress, type);
+      } else if (type.startsWith('projectile')) {
+        drawProjectileDiagram(ctx, w, h, progress, type);
+      } else if (type.startsWith('compound')) {
+        drawCompoundDiagram(ctx, w, h, progress, type);
+      } else if (type.startsWith('photo')) {
+        drawPhotosynthesisDiagram(ctx, w, h, progress, type);
+      } else if (type.startsWith('deriv')) {
+        drawDerivativeDiagram(ctx, w, h, progress, type);
+      } else if (type === 'moon_1') {
+        drawMoonDiagram(ctx, w, h, progress);
+      } else if (type === 'punnett_1') {
+        drawPunnettDiagram(ctx, w, h, progress);
+      } else {
+        drawCustomDiagram(ctx, w, h, progress, step);
+      }
+
+      ctx.restore();
+
+      // 사용자가 직접 그린 펜 필기 렌더링
+      drawUserStrokes(ctx);
+    }
+
+    // --- 다이어그램 0: 중세 국어 소실 문자 & 옛한글 판서 ---
+    function drawArchaicKoreanDiagram(ctx, w, h, p, type) {
+      const startY = 98;
+      const cards = [
+        { char: 'ㆍ', name: '아래아', desc: '‘아’와 ‘오’ 중간 소리', ex: '나랏말ᄊᆞ미 · ᄉᆞᄆᆞᆺ디', bg: '#FEF3C7', border: '#F59E0B' },
+        { char: 'ㅿ', name: '반치음', desc: '‘ㅅ’과 ‘ㅇ’ 사이 울림소리', ex: 'ᄆᆞᅀᆞᆷ(마음) · ᄀᆞᅀᆞᆯ(가을)', bg: '#E0F2FE', border: '#0284C7' },
+        { char: 'ㆁ', name: '옛이응', desc: '꼭지 달린 받침소리 [ŋ]', ex: '듀ᇰ귁에 · 바ᇰ울', bg: '#DCFCE7', border: '#16A34A' },
+        { char: 'ㆆ', name: '여린히읗', desc: '목청을 닫았다 내는 소리', ex: 'ᄒᆞᇙ 배 · 사ᇙ 것', bg: '#FCE7F3', border: '#DB2777' }
+      ];
+
+      if (type === 'archaic_1') {
+        const cols = w < 640 ? 2 : 4;
+        const gap = 14;
+        const cardW = Math.min(200, (w - 48 - gap * (cols - 1)) / cols);
+        const cardH = w < 640 ? 115 : 155;
+        const totalW = cardW * cols + gap * (cols - 1);
+        const offsetX = (w - totalW) / 2;
+
+        cards.forEach((c, idx) => {
+          if (p * 4 < idx) return;
+          const col = idx % cols;
+          const row = Math.floor(idx / cols);
+          const x = offsetX + col * (cardW + gap);
+          const y = startY + row * (cardH + gap);
+
+          roundRect(ctx, x, y, cardW, cardH, 16, false, false);
+          ctx.fillStyle = c.bg;
+          ctx.fill();
+          ctx.strokeStyle = c.border;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+
+          ctx.fillStyle = '#18181B';
+          ctx.font = 'bold 34px "Noto Serif KR", "HCR Batang", "Malgun Gothic", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(c.char, x + cardW / 2, y + 48);
+
+          ctx.font = 'bold 14px "Noto Sans KR", sans-serif';
+          ctx.fillText(c.name, x + cardW / 2, y + 74);
+
+          ctx.fillStyle = '#3F3F46';
+          ctx.font = '12px "Noto Sans KR", sans-serif';
+          ctx.fillText(c.desc, x + cardW / 2, y + 95);
+
+          ctx.fillStyle = '#0F172A';
+          ctx.font = 'bold 13px "Noto Serif KR", "HCR Batang", "Malgun Gothic", sans-serif';
+          ctx.fillText(c.ex, x + cardW / 2, y + (w < 640 ? 108 : 128));
+          ctx.textAlign = 'left';
+        });
+      } else {
+        // 2단계: 훈민정음 원문 표기 & 옛한글 조합 해부
+        const boxW = Math.min(540, w - 48);
+        const bx = (w - boxW) / 2;
+
+        roundRect(ctx, bx, startY + 8, boxW, 74, 16, false, false);
+        ctx.fillStyle = '#FFFBEB';
+        ctx.fill();
+        ctx.strokeStyle = '#F59E0B';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
+        ctx.fillStyle = '#18181B';
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 26px "Noto Serif KR", "HCR Batang", "Malgun Gothic", sans-serif';
+        ctx.fillText('나랏말ᄊᆞ미 듀ᇰ귁에 달아', w / 2, startY + 46);
+        ctx.font = '13px "Noto Sans KR", sans-serif';
+        ctx.fillStyle = '#92400E';
+        ctx.fillText('합용병서(ㅆ) + 아래아(ㆍ) + 옛이응 받침(ㆁ)이 선명하게 결합된 모습', w / 2, startY + 68);
+
+        if (p > 0.4) {
+          roundRect(ctx, bx, startY + 100, boxW, 74, 16, false, false);
+          ctx.fillStyle = '#F0F9FF';
+          ctx.fill();
+          ctx.strokeStyle = '#0284C7';
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+
+          ctx.fillStyle = '#0F172A';
+          ctx.font = 'bold 24px "Noto Serif KR", "HCR Batang", "Malgun Gothic", sans-serif';
+          ctx.fillText('ᄆᆞᅀᆞᆷ → 마음   |   ᄒᆞᇙ 배 이셔도', w / 2, startY + 138);
+          ctx.font = '13px "Noto Sans KR", sans-serif';
+          ctx.fillStyle = '#0369A1';
+          ctx.fillText('반치음(ㅿ)은 훗날 ‘ㅇ’으로 소실, 여린히읗(ㆆ)은 된소리 부호 역할', w / 2, startY + 160);
+        }
+        ctx.textAlign = 'left';
+      }
+    }
+
+    // --- 다이어그램 1: 포물선 운동 ---
+    function drawProjectileDiagram(ctx, w, h, p, type) {
+      const groundY = h - 30;
+      const startX = Math.max(70, w * 0.16);
+      const startY = Math.max(95, h * 0.25);
+
+      // 바닥선
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(40, groundY);
+      ctx.lineTo(w - 40, groundY);
+      ctx.stroke();
+
+      // 절벽/테이블
+      ctx.fillStyle = '#E2E8F0';
+      ctx.fillRect(40, startY + 14, startX - 30, groundY - (startY + 14));
+
+      // 공 B 포물선 궤적
+      const endX = Math.min(w - 80, startX + Math.min(340, w * 0.52));
+      ctx.strokeStyle = '#F59E0B';
+      ctx.lineWidth = 3.5;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      for (let t = 0; t <= p; t += 0.02) {
+        const bx = startX + (endX - startX) * t;
+        const by = startY + (groundY - 14 - startY) * (t * t);
+        if (t === 0) ctx.moveTo(bx, by);
+        else ctx.lineTo(bx, by);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // 현재 위치의 공 B
+      const curBx = startX + (endX - startX) * p;
+      const curBy = startY + (groundY - 14 - startY) * (p * p);
+      ctx.fillStyle = '#F59E0B';
+      ctx.beginPath();
+      ctx.arc(curBx, curBy, 13, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#92400E';
+      ctx.font = 'bold 13px "Noto Sans KR", sans-serif';
+      ctx.fillText('B (수평 투사)', curBx - 30, curBy - 20);
+
+      if (type === 'projectile_2' || type === 'projectile_3') {
+        // 공 A (수직 낙하)
+        const ax = startX + 35;
+        const curAy = startY + (groundY - 14 - startY) * (p * p);
+        ctx.strokeStyle = '#F43F5E';
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.moveTo(ax, startY);
+        ctx.lineTo(ax, curAy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = '#F43F5E';
+        ctx.beginPath();
+        ctx.arc(ax, curAy, 13, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#BE123C';
+        ctx.fillText('A (자유 낙하)', ax + 18, curAy + 4);
+
+        // 핵심 비교 박스
+        if (p > 0.7) {
+          ctx.fillStyle = '#FEF3C7';
+          ctx.strokeStyle = '#F59E0B';
+          ctx.lineWidth = 2;
+          roundRect(ctx, startX + 50, groundY - 62, 250, 38, 12, true, true);
+          ctx.fillStyle = '#92400E';
+          ctx.font = 'bold 14px "Noto Sans KR", sans-serif';
+          ctx.fillText('✓ A와 B는 동시에 바닥에 도착!', startX + 70, groundY - 38);
+        }
+      }
+
+      if (type === 'projectile_3') {
+        // 중력 화살표 강조
+        drawArrow(ctx, curBx, curBy + 16, curBx, curBy + 68, '#2563EB', '중력 (g)');
+      }
+    }
+
+    // --- 다이어그램 2: 단리 vs 복리 ---
+    function drawCompoundDiagram(ctx, w, h, p, type) {
+      const ox = 70;
+      const oy = h - 45;
+      const axisW = Math.min(460, w - 120);
+      const axisH = Math.max(150, h - 120);
+
+      // X, Y 축
+      drawArrow(ctx, ox, oy, ox + axisW, oy, '#334155', '시간 (년)');
+      drawArrow(ctx, ox, oy, ox, oy - axisH, '#334155', '자산');
+
+      // 단리 직선
+      ctx.strokeStyle = '#64748B';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(ox, oy - 25);
+      ctx.lineTo(ox + axisW * 0.85 * p, oy - 25 - axisH * 0.35 * p);
+      ctx.stroke();
+      ctx.fillStyle = '#475569';
+      ctx.font = 'bold 13px "Noto Sans KR", sans-serif';
+      ctx.fillText('단리 (일정한 직선)', ox + axisW * 0.45, oy - axisH * 0.25);
+
+      // 복리 지수 곡선
+      if (type === 'compound_2') {
+        ctx.strokeStyle = '#F59E0B';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        for (let t = 0; t <= p; t += 0.02) {
+          const x = ox + axisW * 0.85 * t;
+          const y = oy - 25 - axisH * 0.82 * Math.pow(t, 2.4);
+          if (t === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        ctx.fillStyle = '#D97706';
+        ctx.font = 'bold 14px "Noto Sans KR", sans-serif';
+        ctx.fillText('🚀 복리 (이자가 이자를 낳음!)', ox + axisW * 0.35, oy - axisH * 0.72);
+      }
+    }
+
+    // --- 다이어그램 3: 광합성 ---
+    function drawPhotosynthesisDiagram(ctx, w, h, p, type) {
+      const cx = w / 2;
+      const cy = h / 2 + 10;
+
+      // 엽록체 타원
+      ctx.fillStyle = '#DCFCE7';
+      ctx.strokeStyle = '#16A34A';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 115 * Math.min(1, p * 1.3), 68 * Math.min(1, p * 1.3), 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#15803D';
+      ctx.font = 'bold 16px "Noto Sans KR", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('🌿 엽록체 (식물 요리사)', cx, cy + 5);
+      ctx.textAlign = 'left';
+
+      // 투입 재료 화살표
+      drawArrow(ctx, cx - 210, cy - 35, cx - 122, cy - 15, '#0284C7', '물 (H₂O)');
+      drawArrow(ctx, cx - 210, cy + 35, cx - 122, cy + 15, '#64748B', '이산화탄소 (CO₂)');
+      drawArrow(ctx, cx, cy - 115, cx, cy - 72, '#F59E0B', '☀️ 빛 에너지');
+
+      if (type === 'photo_2' && p > 0.4) {
+        drawArrow(ctx, cx + 122, cy - 15, cx + 210, cy - 35, '#D97706', '🍬 포도당');
+        drawArrow(ctx, cx + 122, cy + 15, cx + 210, cy + 35, '#10B981', '💨 산소 (O₂)');
+      }
+    }
+
+    // --- 다이어그램 4: 미분 (곡선과 접선) ---
+    function drawDerivativeDiagram(ctx, w, h, p, type) {
+      const ox = 70;
+      const oy = h - 45;
+      const axisW = Math.min(440, w - 120);
+      const axisH = Math.max(150, h - 120);
+
+      drawArrow(ctx, ox, oy, ox + axisW, oy, '#334155', 'x');
+      drawArrow(ctx, ox, oy, ox, oy - axisH, '#334155', 'f(x)');
+
+      // 포물선 곡선 y = x^2
+      ctx.strokeStyle = '#4F46E5';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      for (let t = 0; t <= 1; t += 0.02) {
+        const x = ox + axisW * 0.85 * t;
+        const y = oy - axisH * 0.85 * (t * t);
+        if (t === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      const t1 = 0.45;
+      const x1 = ox + axisW * 0.85 * t1;
+      const y1 = oy - axisH * 0.85 * (t1 * t1);
+
+      const gap = type === 'deriv_1' ? 0.35 : Math.max(0.01, 0.35 * (1 - p));
+      const t2 = t1 + gap;
+      const x2 = ox + axisW * 0.85 * t2;
+      const y2 = oy - axisH * 0.85 * (t2 * t2);
+
+      // 할선 / 접선 직선
+      const slope = (y2 - y1) / (x2 - x1);
+      ctx.strokeStyle = type === 'deriv_2' && p > 0.7 ? '#F59E0B' : '#F43F5E';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(x1 - 70, y1 - 70 * slope);
+      ctx.lineTo(x2 + 70, y2 + 70 * slope);
+      ctx.stroke();
+
+      ctx.fillStyle = '#18181B';
+      ctx.beginPath();
+      ctx.arc(x1, y1, 6, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#F59E0B';
+      ctx.beginPath();
+      ctx.arc(x2, y2, 6, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#B45309';
+      ctx.font = 'bold 13px "Noto Sans KR", sans-serif';
+      ctx.fillText(type === 'deriv_2' && p > 0.7 ? '✨ 순간 접선의 기울기 = 미분계수!' : '두 점을 연결한 평균 기울기', x1 - 40, y1 - 24);
+    }
+
+    // --- 다이어그램 5: 달의 위상 변화 ---
+    function drawMoonDiagram(ctx, w, h, p) {
+      const cx = w / 2 - 30;
+      const cy = h / 2 + 12;
+      const r = Math.min(95, h * 0.28);
+
+      // 지구
+      ctx.fillStyle = '#2563EB';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 24, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = 'bold 12px "Noto Sans KR", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('지구', cx, cy + 4);
+
+      // 공전 궤도
+      ctx.strokeStyle = '#94A3B8';
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // 태양 빛 화살표 (우측)
+      const sunX = Math.min(w - 65, cx + r + 115);
+      drawArrow(ctx, sunX, cy - 35, sunX - 55, cy - 35, '#F59E0B', '☀️ 태양 빛');
+      drawArrow(ctx, sunX, cy + 35, sunX - 55, cy + 35, '#F59E0B', '');
+
+      // 4개 주요 위상 달
+      const phases = [
+        { ang: 0, label: '삭 (안 보임)' },
+        { ang: -Math.PI / 2, label: '상현달' },
+        { ang: Math.PI, label: '보름달 (망)' },
+        { ang: Math.PI / 2, label: '하현달' }
+      ];
+      phases.forEach((ph, i) => {
+        if (p * 4 < i) return;
+        const mx = cx + Math.cos(ph.ang) * r;
+        const my = cy + Math.sin(ph.ang) * r;
+        ctx.fillStyle = '#FACC15';
+        ctx.strokeStyle = '#713F12';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(mx, my, 12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#18181B';
+        ctx.font = 'bold 12px "Noto Sans KR", sans-serif';
+        ctx.fillText(ph.label, mx, my - 18);
+      });
+      ctx.textAlign = 'left';
+    }
+
+    // --- 다이어그램 6: ABO 퍼넷 사각형 ---
+    function drawPunnettDiagram(ctx, w, h, p) {
+      const size = Math.min(180, h - 130);
+      const cell = size / 2;
+      const sx = (w - size) / 2;
+      const sy = 120;
+
+      ctx.font = 'bold 14px "Noto Sans KR", sans-serif';
+      ctx.fillStyle = '#18181B';
+      ctx.textAlign = 'center';
+      ctx.fillText('엄마 (AO)', sx + size / 2, sy - 34);
+      ctx.fillText('A', sx + cell * 0.5, sy - 10);
+      ctx.fillText('O', sx + cell * 1.5, sy - 10);
+
+      ctx.fillText('아빠', sx - 45, sy + size / 2 - 8);
+      ctx.fillText('(BO)', sx - 45, sy + size / 2 + 10);
+      ctx.fillText('B', sx - 16, sy + cell * 0.5 + 5);
+      ctx.fillText('O', sx - 16, sy + cell * 1.5 + 5);
+
+      const cells = [
+        { r: 0, c: 0, text: 'AB형', bg: '#E0F2FE' },
+        { r: 0, c: 1, text: 'BO (B형)', bg: '#F3E8FF' },
+        { r: 1, c: 0, text: 'AO (A형)', bg: '#DCFCE7' },
+        { r: 1, c: 1, text: 'OO (O형!)', bg: '#FEF3C7' }
+      ];
+
+      cells.forEach((item, idx) => {
+        if (p * 4 < idx) return;
+        const x = sx + item.c * cell;
+        const y = sy + item.r * cell;
+        ctx.fillStyle = item.bg;
+        ctx.fillRect(x, y, cell, cell);
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x, y, cell, cell);
+
+        ctx.fillStyle = '#18181B';
+        ctx.font = 'bold 14px "Noto Sans KR", sans-serif';
+        ctx.fillText(item.text, x + cell / 2, y + cell / 2 + 5);
+      });
+      ctx.textAlign = 'left';
+    }
+
+    // --- 다이어그램 7: AI 자료수집 기반 실시간 칠판 판서 렌더러 (줄바꿈 + 도식 + 핵심 박스) ---
+    function wrapCanvasText(ctx, text, maxWidth) {
+      const chars = Array.from(text);
+      const lines = [];
+      let line = '';
+      for (let i = 0; i < chars.length; i++) {
+        const testLine = line + chars[i];
+        if (ctx.measureText(testLine).width > maxWidth && line.length > 0) {
+          lines.push(line);
+          line = chars[i];
+        } else {
+          line = testLine;
+        }
+      }
+      if (line) lines.push(line);
+      return lines;
+    }
+
+    function drawRichChalkboardLesson(ctx, w, h, p, board) {
+      const padX = Math.max(24, Math.min(44, w * 0.05));
+      const contentW = w - padX * 2;
+      let curY = 104;
+
+      // 1. 소제목 판서
+      ctx.fillStyle = '#B45309';
+      ctx.font = 'bold 16px "Noto Serif KR", "Noto Sans KR", "HCR Batang", "Malgun Gothic", sans-serif';
+      ctx.fillText(board.heading || '', padX, curY);
+      curY += 26;
+
+      // 2. 핵심 개념 불릿 한 줄씩 순차 판서 애니메이션
+      const bullets = board.bullets || [];
+      ctx.font = '500 14px "Noto Serif KR", "Noto Sans KR", "HCR Batang", "Malgun Gothic", sans-serif';
+      bullets.forEach((bullet, bIdx) => {
+        const threshold = (bIdx + 1) / (bullets.length + 2);
+        if (p < threshold * 0.65) return;
+        const wrapped = wrapCanvasText(ctx, bullet, contentW - 12);
+        wrapped.forEach((line, lIdx) => {
+          ctx.fillStyle = lIdx === 0 ? '#18181B' : '#3F3F46';
+          ctx.fillText(line, padX + (lIdx > 0 ? 14 : 0), curY);
+          curY += 22;
+        });
+        curY += 4;
+      });
+
+      // 3. 개념 연결/비교 도식 박스 (중간 영역)
+      if (board.diagram && p > 0.45 && curY + 95 < h - 45) {
+        curY += 6;
+        const d = board.diagram;
+        const isCompare = d.type === 'compare';
+        const gap = Math.min(68, Math.max(44, contentW * 0.12));
+        const boxW = Math.min(240, (contentW - gap) / 2);
+        const boxH = 82;
+        const totalDiagramW = boxW * 2 + gap;
+        const startX = (w - totalDiagramW) / 2;
+
+        // 좌측 개념 카드
+        roundRect(ctx, startX, curY, boxW, boxH, 14, false, false);
+        ctx.fillStyle = isCompare ? '#FFF1F2' : '#FEF3C7';
+        ctx.fill();
+        ctx.strokeStyle = isCompare ? '#F43F5E' : '#F59E0B';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.fillStyle = isCompare ? '#9F1239' : '#92400E';
+        ctx.font = 'bold 13px "Noto Serif KR", "Noto Sans KR", sans-serif';
+        ctx.fillText(wrapCanvasText(ctx, d.leftTitle || '', boxW - 20)[0] || '', startX + 12, curY + 26);
+
+        ctx.fillStyle = '#3F3F46';
+        ctx.font = '12px "Noto Sans KR", sans-serif';
+        const leftSubLines = wrapCanvasText(ctx, d.leftSub || '', boxW - 20).slice(0, 2);
+        leftSubLines.forEach((ln, idx) => ctx.fillText(ln, startX + 12, curY + 48 + idx * 17));
+
+        // 중앙 화살표 또는 VS 배지
+        const midX = startX + boxW + gap / 2;
+        const midY = curY + boxH / 2;
+        if (isCompare) {
+          ctx.fillStyle = '#18181B';
+          ctx.beginPath();
+          ctx.arc(midX, midY, 16, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#FBBF24';
+          ctx.font = 'bold 11px "Inter", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(d.arrowLabel || 'VS', midX, midY + 4);
+          ctx.textAlign = 'left';
+        } else {
+          drawArrow(ctx, startX + boxW + 6, midY, startX + boxW + gap - 6, midY, '#18181B', '');
+          ctx.fillStyle = '#18181B';
+          ctx.font = 'bold 11px "Noto Sans KR", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(d.arrowLabel || '원리', midX, midY - 10);
+          ctx.textAlign = 'left';
+        }
+
+        // 우측 개념 카드
+        const rightX = startX + boxW + gap;
+        roundRect(ctx, rightX, curY, boxW, boxH, 14, false, false);
+        ctx.fillStyle = '#E0F2FE';
+        ctx.fill();
+        ctx.strokeStyle = '#0284C7';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.fillStyle = '#075985';
+        ctx.font = 'bold 13px "Noto Serif KR", "Noto Sans KR", sans-serif';
+        ctx.fillText(wrapCanvasText(ctx, d.rightTitle || '', boxW - 20)[0] || '', rightX + 12, curY + 26);
+
+        ctx.fillStyle = '#3F3F46';
+        ctx.font = '12px "Noto Sans KR", sans-serif';
+        const rightSubLines = wrapCanvasText(ctx, d.rightSub || '', boxW - 20).slice(0, 2);
+        rightSubLines.forEach((ln, idx) => ctx.fillText(ln, rightX + 12, curY + 48 + idx * 17));
+
+        curY += boxH + 14;
+      }
+
+      // 4. 하단 핵심 정리 콜아웃 박스
+      if (board.callout && p > 0.75 && curY + 38 < h - 10) {
+        const boxW = Math.min(580, contentW);
+        const bx = (w - boxW) / 2;
+        roundRect(ctx, bx, curY, boxW, 36, 12, false, false);
+        ctx.fillStyle = '#FEF9C3';
+        ctx.fill();
+        ctx.strokeStyle = '#EAB308';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+
+        ctx.fillStyle = '#713F12';
+        ctx.font = 'bold 13px "Noto Serif KR", "Noto Sans KR", sans-serif';
+        ctx.textAlign = 'center';
+        const calloutLine = wrapCanvasText(ctx, board.callout, boxW - 24)[0] || '';
+        ctx.fillText(calloutLine, w / 2, curY + 23);
+        ctx.textAlign = 'left';
+      }
+    }
+
+    // --- 다이어그램 8: 커스텀 질문 보드 ---
+    function drawCustomDiagram(ctx, w, h, p, step) {
+      const cx = w / 2;
+      const cy = h / 2 + 10;
+
+      roundRect(ctx, cx - 210, cy - 55, 165, 95, 16, false, false);
+      ctx.fillStyle = '#FEF3C7';
+      ctx.fill();
+      ctx.strokeStyle = '#F59E0B';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.fillStyle = '#92400E';
+      ctx.font = 'bold 14px "Noto Sans KR", sans-serif';
+      ctx.fillText('1단계: 핵심 원인', cx - 190, cy - 20);
+      ctx.font = '12px "Noto Sans KR", sans-serif';
+      ctx.fillText('조건 & 변수 분리하기', cx - 190, cy + 8);
+
+      if (p > 0.35) {
+        drawArrow(ctx, cx - 35, cy - 8, cx + 35, cy - 8, '#18181B', '원리 연결');
+        roundRect(ctx, cx + 45, cy - 55, 175, 95, 16, false, false);
+        ctx.fillStyle = '#E0F2FE';
+        ctx.fill();
+        ctx.strokeStyle = '#0284C7';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+        ctx.fillStyle = '#075985';
+        ctx.font = 'bold 14px "Noto Sans KR", sans-serif';
+        ctx.fillText('2단계: "아하!" 결론', cx + 65, cy - 20);
+        ctx.font = '12px "Noto Sans KR", sans-serif';
+        ctx.fillText('스스로 응용 문제 해결!', cx + 65, cy + 8);
+      }
+    }
+
+    // 캔버스 보조 함수: 화살표 & 둥근 사각형
+    function drawArrow(ctx, x1, y1, x2, y2, color, label) {
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+
+      const angle = Math.atan2(y2 - y1, x2 - x1);
+      ctx.beginPath();
+      ctx.moveTo(x2, y2);
+      ctx.lineTo(x2 - 9 * Math.cos(angle - Math.PI / 6), y2 - 9 * Math.sin(angle - Math.PI / 6));
+      ctx.lineTo(x2 - 9 * Math.cos(angle + Math.PI / 6), y2 - 9 * Math.sin(angle + Math.PI / 6));
+      ctx.closePath();
+      ctx.fill();
+
+      if (label) {
+        ctx.font = 'bold 12px "Noto Sans KR", sans-serif';
+        ctx.fillText(label, (x1 + x2) / 2 - 20, (y1 + y2) / 2 - 8);
+      }
+      ctx.restore();
+    }
+
+    function roundRect(ctx, x, y, width, height, radius, fill, stroke) {
+      ctx.beginPath();
+      ctx.moveTo(x + radius, y);
+      ctx.lineTo(x + width - radius, y);
+      ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+      ctx.lineTo(x + width, y + height - radius);
+      ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+      ctx.lineTo(x + radius, y + height);
+      ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+      ctx.lineTo(x, y + radius);
+      ctx.quadraticCurveTo(x, y, x + radius, y);
+      ctx.closePath();
+      if (fill) ctx.fill();
+      if (stroke) ctx.stroke();
+    }
+
+    // =========================================================================
+    // 9. 사용자 직접 필기 (마우스 & 터치 지원)
+    // =========================================================================
+    function toggleUserPenMode() {
+      isUserPenActive = !isUserPenActive;
+      const btn = document.getElementById('penToolBtn');
+      const tag = document.getElementById('penStateTag');
+      const canvas = document.getElementById('whiteboardCanvas');
+      if (isUserPenActive) {
+        if (btn) btn.classList.add('bg-amber-50', 'text-amber-900');
+        if (tag) {
+          tag.textContent = 'ON';
+          tag.className = 'text-[10px] font-bold text-amber-600';
+        }
+        canvas.style.cursor = 'crosshair';
+        showToast('✏️ 보드 위에 직접 펜으로 필기할 수 있어요!');
+      } else {
+        if (btn) btn.classList.remove('bg-amber-50', 'text-amber-900');
+        if (tag) {
+          tag.textContent = 'OFF';
+          tag.className = 'text-[10px] font-bold text-zinc-400';
+        }
+        canvas.style.cursor = 'default';
+      }
+    }
+
+    function clearUserStrokes() {
+      userStrokes = [];
+      renderBoardFrame(1);
+    }
+
+    function setupCanvasEvents() {
+      const canvas = document.getElementById('whiteboardCanvas');
+      if (canvas._eventsBound) return;
+      canvas._eventsBound = true;
+
+      const getPos = (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+        const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+        return { x: clientX - rect.left, y: clientY - rect.top };
+      };
+
+      const start = (e) => {
+        if (!isUserPenActive) return;
+        isDrawing = true;
+        currentStroke = [getPos(e)];
+        userStrokes.push(currentStroke);
+      };
+
+      const move = (e) => {
+        if (!isDrawing || !isUserPenActive) return;
+        e.preventDefault();
+        currentStroke.push(getPos(e));
+        renderBoardFrame(1);
+      };
+
+      const end = () => {
+        isDrawing = false;
+        currentStroke = null;
+      };
+
+      canvas.addEventListener('mousedown', start);
+      canvas.addEventListener('mousemove', move);
+      window.addEventListener('mouseup', end);
+
+      canvas.addEventListener('touchstart', start, { passive: false });
+      canvas.addEventListener('touchmove', move, { passive: false });
+      window.addEventListener('touchend', end);
+    }
+
+    function drawUserStrokes(ctx) {
+      if (userStrokes.length === 0) return;
+      ctx.save();
+      ctx.strokeStyle = '#E11D48';
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      userStrokes.forEach(stroke => {
+        if (stroke.length < 2) return;
+        ctx.beginPath();
+        ctx.moveTo(stroke[0].x, stroke[0].y);
+        for (let i = 1; i < stroke.length; i++) {
+          ctx.lineTo(stroke[i].x, stroke[i].y);
+        }
+        ctx.stroke();
+      });
+      ctx.restore();
+    }
+
+    // =========================================================================
+    // 10. 실시간 Q&A 채팅 & 튜터별 맞춤 응답 생성
+    // =========================================================================
+    function appendChatMessage(sender, text) {
+      const box = document.getElementById('chatMessages');
+      const wrapper = document.createElement('div');
+      const tutor = TUTORS[currentTutorId];
+
+      if (sender === 'user') {
+        wrapper.className = 'flex justify-end';
+        wrapper.innerHTML = `
+          <div class="bg-zinc-900 text-white px-3.5 py-2.5 rounded-2xl rounded-tr-xs max-w-[85%] text-xs sm:text-sm leading-relaxed shadow-2xs">
+            ${escapeHtml(text)}
+          </div>
+        `;
+      } else {
+        wrapper.className = 'flex items-start gap-2.5';
+        wrapper.innerHTML = `
+          <div class="w-7 h-7 rounded-full bg-amber-100 flex items-center justify-center text-sm shrink-0 mt-0.5">${tutor.avatar}</div>
+          <div class="bg-amber-50/80 border border-amber-200/80 text-zinc-800 px-3.5 py-2.5 rounded-2xl rounded-tl-xs max-w-[88%] text-xs sm:text-sm leading-relaxed">
+            <span class="block text-[11px] font-bold text-amber-800 mb-0.5">${tutor.name}</span>
+            ${escapeHtml(text)}
+          </div>
+        `;
+      }
+      box.appendChild(wrapper);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function handleChatSubmit(event) {
+      event.preventDefault();
+      const input = document.getElementById('chatInput');
+      const text = input?.value.trim();
+      if (!text) return;
+      input.value = '';
+      askQuickFollowUp(text);
+    }
+
+    async function askQuickFollowUp(questionText) {
+      appendChatMessage('user', questionText);
+      updateSubtitle('자료를 찾아서 답변을 정리하고 있어요...');
+      const reply = await fetchTutorFollowUp(questionText);
+      appendChatMessage('tutor', reply);
+      updateSubtitle(reply);
+      speakText(reply);
+    }
+
+    async function fetchTutorFollowUp(question) {
+      const tutor = TUTORS[currentTutorId];
+      const lessonContext = currentLesson ? `현재 수업 주제: ${currentLesson.title}\n요약: ${(currentLesson.summary || []).join(' / ')}` : '';
+      const systemPrompt = `당신은 ahaboard 화이트보드 AI 튜터 "${tutor.name}"입니다.
+${lessonContext}
+학생의 추가 질문에 대해 Google Search로 정확한 정보를 확인하고, 3~4문장 이내로 개념의 핵심 원리와 쉬운 비유를 담아 명확하게 답변해 주세요.
+- 스타일: ${tutor.id === 'lulu-fun' ? 'Lulu와 같은 밝은 톤에 재치 있는 유머와 찰떡 비유를 섞어서 생동감 있게 설명' : tutor.tagline}
+- 중세 국어 옛한글(ㆍ, ㅿ, ㆁ, ㆆ)이 포함된 경우 정확히 표기하세요.`;
+
+      const apiKey = "";
+      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+      const payload = {
+        contents: [{ parts: [{ text: question }] }],
+        tools: [{ "google_search": {} }],
+        systemInstruction: { parts: [{ text: systemPrompt }] }
+      };
+
+      const delays = [1000, 2000, 4000];
+      for (let attempt = 0; attempt <= delays.length; attempt++) {
+        try {
+          const response = await fetch(apiUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const result = await response.json();
+          const text = result?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+          if (text) return text;
+          break;
+        } catch (err) {
+          if (attempt < delays.length) {
+            await new Promise(r => setTimeout(r, delays[attempt]));
+          }
+        }
+      }
+
+      const prefix = tutor.stylePrefix[Math.floor(Math.random() * tutor.stylePrefix.length)];
+      return `${prefix}"${question}"의 핵심은 원인과 결과의 연결 고리를 파악하는 거예요! 방금 칠판에 정리한 기준을 적용하면 예외 상황까지 정확하게 설명할 수 있답니다.`;
+    }
+
+    // =========================================================================
+    // 11. 수업 노트 & 3문제 퀴즈 모달
+    // =========================================================================
+    function openNotesModal() {
+      if (!currentLesson) return;
+      const body = document.getElementById('notesModalBody');
+
+      const summaryHtml = currentLesson.summary.map(item => `
+        <li class="flex items-start gap-2">
+          <span class="text-amber-500 font-bold">✓</span>
+          <span>${escapeHtml(item)}</span>
+        </li>
+      `).join('');
+
+      const quizHtml = currentLesson.quiz.map((qObj, qIdx) => `
+        <div class="p-4 rounded-2xl bg-amber-50/70 border border-amber-200/80">
+          <div class="text-xs font-bold text-amber-800 mb-1">확인 퀴즈 Q${qIdx + 1}</div>
+          <p class="font-bold text-zinc-900 mb-3">${escapeHtml(qObj.q)}</p>
+          <div class="space-y-2">
+            ${qObj.options.map((opt, oIdx) => `
+              <button onclick="checkQuizAnswer(this, ${qIdx}, ${oIdx})" class="w-full text-left px-3.5 py-2 rounded-xl bg-white hover:bg-amber-100/60 border border-zinc-200 text-xs sm:text-sm font-medium transition-colors cursor-pointer">
+                ${oIdx + 1}. ${escapeHtml(opt)}
+              </button>
+            `).join('')}
+          </div>
+          <div id="quizExp-${qIdx}" class="hidden mt-3 p-2.5 rounded-xl bg-white text-xs text-zinc-700 border border-amber-200"></div>
+        </div>
+      `).join('');
+
+      body.innerHTML = `
+        <div>
+          <div class="text-xs font-bold uppercase tracking-wider text-zinc-400 mb-2">핵심 요약 노트 · ${escapeHtml(currentLesson.subject)}</div>
+          <ul class="space-y-2 text-zinc-700 bg-zinc-50 p-4 rounded-2xl border border-zinc-200/80">
+            ${summaryHtml}
+          </ul>
+        </div>
+        <div>
+          <div class="text-xs font-bold uppercase tracking-wider text-zinc-400 mb-2">이해도 체크 퀴즈</div>
+          ${quizHtml}
+        </div>
+      `;
+
+      document.getElementById('notesModal').classList.remove('hidden');
+    }
+
+    function checkQuizAnswer(btn, qIdx, chosenIdx) {
+      const qObj = currentLesson.quiz[qIdx];
+      const expBox = document.getElementById(`quizExp-${qIdx}`);
+      expBox.classList.remove('hidden');
+
+      if (chosenIdx === qObj.answer) {
+        btn.classList.add('border-emerald-500', 'bg-emerald-50', 'text-emerald-900', 'font-bold');
+        expBox.innerHTML = `<strong class="text-emerald-700">정답이에요! 🎉</strong> ${escapeHtml(qObj.exp)}`;
+        speakText(`정답이에요! ${qObj.exp}`);
+      } else {
+        btn.classList.add('border-rose-400', 'bg-rose-50', 'text-rose-900');
+        expBox.innerHTML = `<strong class="text-rose-600">아쉬워요! 다시 한번 볼까요?</strong> ${escapeHtml(qObj.exp)}`;
+      }
+    }
+
+    function closeNotesModal() {
+      document.getElementById('notesModal').classList.add('hidden');
+    }
+
+    function copyLessonNotes() {
+      if (!currentLesson) return;
+      const text = `[ahaboard 노트] ${currentLesson.title}\n\n` + currentLesson.summary.map(s => `- ${s}`).join('\n');
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      showToast('📋 학습 노트가 클립보드에 복사되었습니다!');
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // =========================================================================
+    // 12. 초기화 및 전역 이벤트 바인딩
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      if (window.lucide) lucide.createIcons();
+      selectTutorById('lulu-fun', false);
+
+      // 외부 클릭 시 '···' 더보기 메뉴 닫기
+      document.addEventListener('click', (e) => {
+        const menu = document.getElementById('moreMenuDropdown');
+        const btn = document.getElementById('moreMenuBtn');
+        if (menu && !menu.classList.contains('hidden') && !menu.contains(e.target) && btn && !btn.contains(e.target)) {
+          closeMoreMenu();
+        }
+      });
+
+      // Enter 키로 바로 수업 시작 (Shift+Enter는 줄바꿈)
+      const promptEl = document.getElementById('promptInput');
+      if (promptEl) {
+        promptEl.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            launchLessonFromInput();
+          }
+        });
+      }
+
+      window.addEventListener('resize', () => {
+        if (!document.getElementById('workspaceView').classList.contains('hidden')) {
+          resizeCanvas();
+          renderBoardFrame(1);
+        }
+      });
+    });
+  </script>
+</body>
+</html>
+/* =========================================================================
+ * ahaboard 실시간 필기 + 배속 패치
+ * 사용법: 기존 <script> 블록의 맨 끝(DOMContentLoaded 코드 아래)에 통째로 붙여넣기.
+ * 기존 함수(startBoardAnimation, renderBoardFrame)를 덮어쓰고, 상단 바에
+ * 배속 선택 / 일시정지 / 건너뛰기 버튼을 자동으로 추가합니다.
+ * ========================================================================= */
+(() => {
+  const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
+  let playSpeed = 1, paused = false, boardTime = 0, lastTs = 0, cache = null;
+
+  // 튜터별 기본 TTS 폴백 속도 저장 (배속 연동용)
+  const baseRates = {};
+  Object.keys(TUTORS).forEach(k => (baseRates[k] = TUTORS[k].fallbackRate));
+
+  // 옛한글 자모가 뭉개지지 않도록 글자(grapheme) 단위로 한 글자씩 필기
+  const seg = window.Intl && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+  const graphemes = s => (seg ? Array.from(seg.segment(s), x => x.segment) : Array.from(s));
+
+  // ---------------------------------------------------------------
+  // 1. 기록용 컨텍스트: 기존 draw 함수들이 그리는 명령을 순서대로 녹화
+  // ---------------------------------------------------------------
+  function flatten(path) {
+    const subs = []; let cur = null;
+    const start = (x, y) => { cur = [{ x, y }]; subs.push(cur); };
+    for (const c of path) {
+      switch (c[0]) {
+        case 'moveTo': start(c[1], c[2]); break;
+        case 'lineTo': cur ? cur.push({ x: c[1], y: c[2] }) : start(c[1], c[2]); break;
+        case 'quad': {
+          if (!cur) start(c[1], c[2]);
+          const p0 = cur[cur.length - 1];
+          for (let i = 1; i <= 12; i++) {
+            const t = i / 12, u = 1 - t;
+            cur.push({ x: u * u * p0.x + 2 * u * t * c[1] + t * t * c[3], y: u * u * p0.y + 2 * u * t * c[2] + t * t * c[4] });
+          }
+          break;
+        }
+        case 'ellipse': {
+          const [, x, y, rx, ry, rot, a0, a1] = c;
+          cur = null;
+          const n = 48;
+          for (let i = 0; i <= n; i++) {
+            const a = a0 + (a1 - a0) * (i / n);
+            const ex = Math.cos(a) * rx, ey = Math.sin(a) * ry;
+            const px = x + ex * Math.cos(rot) - ey * Math.sin(rot);
+            const py = y + ex * Math.sin(rot) + ey * Math.cos(rot);
+            cur ? cur.push({ x: px, y: py }) : start(px, py);
+          }
+          break;
+        }
+        case 'rect': {
+          const [, x, y, w, h] = c;
+          start(x, y); cur.push({ x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }, { x, y });
+          break;
+        }
+        case 'close': if (cur) cur.push({ ...cur[0] }); break;
+      }
+    }
+    return subs;
+  }
+  const polyLen = subs => subs.reduce((s, sub) => {
+    for (let i = 1; i < sub.length; i++) s += Math.hypot(sub[i].x - sub[i - 1].x, sub[i].y - sub[i - 1].y);
+    return s;
+  }, 0);
+
+  class Rec {
+    constructor(real) {
+      this.real = real; this.ops = []; this.path = []; this.stack = [];
+      this.s = { fillStyle: '#000', strokeStyle: '#000', lineWidth: 1, font: '10px sans-serif', textAlign: 'left', lineCap: 'butt', lineJoin: 'miter', dash: [], globalAlpha: 1 };
+      ['fillStyle', 'strokeStyle', 'lineWidth', 'font', 'textAlign', 'lineCap', 'lineJoin', 'globalAlpha']
+        .forEach(k => Object.defineProperty(this, k, { get: () => this.s[k], set: v => { this.s[k] = v; } }));
+    }
+    snap() { return { ...this.s, dash: [...this.s.dash] }; }
+    save() { this.stack.push(this.snap()); }
+    restore() { if (this.stack.length) this.s = this.stack.pop(); }
+    setLineDash(d) { this.s.dash = d; }
+    clearRect() {} scale() {} translate() {}
+    measureText(t) { this.real.font = this.s.font; return this.real.measureText(t); }
+    beginPath() { this.path = []; }
+    moveTo(x, y) { this.path.push(['moveTo', x, y]); }
+    lineTo(x, y) { this.path.push(['lineTo', x, y]); }
+    quadraticCurveTo(a, b, x, y) { this.path.push(['quad', a, b, x, y]); }
+    arc(x, y, r, a0, a1) { this.path.push(['ellipse', x, y, r, r, 0, a0, a1]); }
+    ellipse(x, y, rx, ry, rot, a0, a1) { this.path.push(['ellipse', x, y, rx, ry, rot, a0, a1]); }
+    rect(x, y, w, h) { this.path.push(['rect', x, y, w, h]); }
+    closePath() { this.path.push(['close']); }
+    fillText(t, x, y) {
+      const gs = graphemes(String(t));
+      this.ops.push({ k: 'text', gs, t: String(t), x, y, s: this.snap(), dur: Math.max(0.25, gs.length * 0.05) });
+    }
+    fill() { this.ops.push({ k: 'fill', subs: flatten(this.path), s: this.snap(), dur: 0.15 }); }
+    stroke() {
+      const subs = flatten(this.path), len = polyLen(subs);
+      this.ops.push({ k: 'stroke', subs, len, s: this.snap(), dur: Math.max(0.2, len / 450) });
+    }
+    fillRect(x, y, w, h) { this.ops.push({ k: 'fill', subs: flatten([['rect', x, y, w, h]]), s: this.snap(), dur: 0.15 }); }
+    strokeRect(x, y, w, h) {
+      const subs = flatten([['rect', x, y, w, h]]), len = polyLen(subs);
+      this.ops.push({ k: 'stroke', subs, len, s: this.snap(), dur: Math.max(0.2, len / 450) });
+    }
+  }
+
+  function buildOps(w, h) {
+    const real = document.getElementById('whiteboardCanvas').getContext('2d');
+    const ctx = new Rec(real);
+    const step = currentLesson.steps[currentStepIndex];
+
+    ctx.save();
+    ctx.font = 'bold 18px "Noto Serif KR", "Noto Sans KR", "HCR Batang", "Malgun Gothic", sans-serif';
+    ctx.fillStyle = '#18181B';
+    ctx.fillText(`✏️ ${currentLesson.title}`, 24, 66);
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)';
+    ctx.lineWidth = 7; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(24, 72); ctx.lineTo(24 + Math.min(w - 60, 340), 72); ctx.stroke();
+
+    const type = step.drawType || '';
+    if (type === 'rich_board' && step.board) drawRichChalkboardLesson(ctx, w, h, 1, step.board);
+    else if (type.startsWith('archaic')) drawArchaicKoreanDiagram(ctx, w, h, 1, type);
+    else if (type.startsWith('projectile')) drawProjectileDiagram(ctx, w, h, 1, type);
+    else if (type.startsWith('compound')) drawCompoundDiagram(ctx, w, h, 1, type);
+    else if (type.startsWith('photo')) drawPhotosynthesisDiagram(ctx, w, h, 1, type);
+    else if (type.startsWith('deriv')) drawDerivativeDiagram(ctx, w, h, 1, type);
+    else if (type === 'moon_1') drawMoonDiagram(ctx, w, h, 1);
+    else if (type === 'punnett_1') drawPunnettDiagram(ctx, w, h, 1);
+    else drawCustomDiagram(ctx, w, h, 1, step);
+    ctx.restore();
+
+    return { ops: ctx.ops, total: ctx.ops.reduce((s, o) => s + o.dur, 0) };
+  }
+
+  // ---------------------------------------------------------------
+  // 2. 재생: 시간 t(초)까지의 명령을 완성 + 진행 중인 명령은 일부만 그림
+  // ---------------------------------------------------------------
+  function applyStyle(ctx, s, alphaMul = 1) {
+    ctx.fillStyle = s.fillStyle; ctx.strokeStyle = s.strokeStyle; ctx.lineWidth = s.lineWidth;
+    ctx.font = s.font; ctx.lineCap = s.lineCap; ctx.lineJoin = s.lineJoin;
+    ctx.setLineDash(s.dash); ctx.globalAlpha = s.globalAlpha * alphaMul; ctx.textAlign = 'left';
+  }
+
+  function paintOp(ctx, op, frac) {
+    ctx.save();
+    let pen = null;
+    if (op.k === 'text') {
+      applyStyle(ctx, op.s);
+      const full = ctx.measureText(op.t).width;
+      const x0 = op.s.textAlign === 'center' ? op.x - full / 2 : op.s.textAlign === 'right' ? op.x - full : op.x;
+      const n = frac >= 1 ? op.gs.length : Math.ceil(op.gs.length * frac);
+      const str = op.gs.slice(0, n).join('');
+      ctx.fillText(str, x0, op.y);
+      if (frac < 1) pen = { x: x0 + ctx.measureText(str).width, y: op.y - 4 };
+    } else if (op.k === 'fill') {
+      applyStyle(ctx, op.s, frac);
+      ctx.beginPath();
+      op.subs.forEach(sub => sub.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))));
+      ctx.fill();
+    } else {
+      applyStyle(ctx, op.s);
+      let rem = op.len * frac, tip = null;
+      ctx.beginPath();
+      for (const sub of op.subs) {
+        if (rem <= 0) break;
+        ctx.moveTo(sub[0].x, sub[0].y); tip = sub[0];
+        for (let i = 1; i < sub.length; i++) {
+          const a = sub[i - 1], b = sub[i], d = Math.hypot(b.x - a.x, b.y - a.y);
+          if (d >= rem) {
+            const k = d ? rem / d : 0;
+            tip = { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
+            ctx.lineTo(tip.x, tip.y); rem = 0; break;
+          }
+          ctx.lineTo(b.x, b.y); rem -= d; tip = b;
+        }
+      }
+      ctx.stroke();
+      if (frac < 1) pen = tip;
+    }
+    ctx.restore();
+    return pen;
+  }
+
+  function drawPen(ctx, p) {
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#18181B'; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.moveTo(p.x + 1, p.y - 1); ctx.lineTo(p.x + 5, p.y - 9); ctx.stroke();
+    ctx.strokeStyle = '#F97316'; ctx.lineWidth = 7;
+    ctx.beginPath(); ctx.moveTo(p.x + 5, p.y - 9); ctx.lineTo(p.x + 17, p.y - 31); ctx.stroke();
+    ctx.restore();
+  }
+
+  function draw(t) {
+    const container = document.getElementById('canvasContainer');
+    const canvas = document.getElementById('whiteboardCanvas');
+    if (!container || !canvas || !currentLesson) return;
+    const ctx = canvas.getContext('2d');
+    const w = container.clientWidth, h = container.clientHeight - 72;
+    const key = `${currentStepIndex}|${w}|${h}`;
+    if (!cache || cache.lesson !== currentLesson || cache.key !== key) {
+      cache = { ...buildOps(w, h), lesson: currentLesson, key };
+    }
+    ctx.clearRect(0, 0, w, container.clientHeight);
+    let cum = 0, pen = null;
+    for (const op of cache.ops) {
+      if (t >= cum + op.dur) paintOp(ctx, op, 1);
+      else { if (t > cum) pen = paintOp(ctx, op, (t - cum) / op.dur); break; }
+      cum += op.dur;
+    }
+    if (pen) drawPen(ctx, pen);
+    drawUserStrokes(ctx);
+  }
+
+  function loop(ts) {
+    if (!lastTs) lastTs = ts;
+    const dt = Math.min(0.1, (ts - lastTs) / 1000);
+    lastTs = ts;
+    boardTime += dt * playSpeed; // 배속은 프레임마다 반영되므로 재생 중 변경해도 끊기지 않음
+    draw(boardTime);
+    if (!paused && cache && boardTime < cache.total + 0.2) animFrameId = requestAnimationFrame(loop);
+  }
+  function resume() { cancelAnimationFrame(animFrameId); lastTs = 0; animFrameId = requestAnimationFrame(loop); }
+
+  // ---------------------------------------------------------------
+  // 3. 기존 함수 덮어쓰기
+  // ---------------------------------------------------------------
+  window.startBoardAnimation = function () {
+    cancelAnimationFrame(animFrameId);
+    boardTime = 0; paused = false; cache = null;
+    updatePauseBtn(); resume();
+  };
+  window.renderBoardFrame = function () { draw(boardTime); }; // 필기/리사이즈 시 현재 시점 다시 그림
+
+  // ---------------------------------------------------------------
+  // 4. 배속 / 일시정지 / 건너뛰기
+  // ---------------------------------------------------------------
+  window.setPlaySpeed = function (v) {
+    playSpeed = v;
+    const sel = document.getElementById('speedSelect'); if (sel) sel.value = String(v);
+    if (currentAudioEl) currentAudioEl.playbackRate = v;
+    Object.keys(TUTORS).forEach(k => (TUTORS[k].fallbackRate = baseRates[k] * v));
+    showToast(`⏩ ${v}배속`);
+  };
+  window.togglePlayPause = function () {
+    paused = !paused;
+    if (paused) { cancelAnimationFrame(animFrameId); if (currentAudioEl) currentAudioEl.pause(); window.speechSynthesis && speechSynthesis.pause(); }
+    else { if (currentAudioEl) currentAudioEl.play(); window.speechSynthesis && speechSynthesis.resume(); resume(); }
+    updatePauseBtn();
+  };
+  window.skipBoardWriting = function () {
+    if (!cache) return;
+    boardTime = cache.total + 1; cancelAnimationFrame(animFrameId); draw(boardTime);
+  };
+  function updatePauseBtn() {
+    const b = document.getElementById('pauseBtn'); if (b) b.textContent = paused ? '▶' : '⏸';
+  }
+
+  // 음성도 같은 배속으로 재생
+  const _speak = window.speakText;
+  window.speakText = async function (text, id) {
+    await _speak(text, id);
+    if (currentAudioEl) currentAudioEl.playbackRate = playSpeed;
+  };
+
+  // 상단 바에 컨트롤 삽입
+  (function injectControls() {
+    const anchor = document.getElementById('voiceToggleBtn');
+    if (!anchor || document.getElementById('speedSelect')) return;
+    const box = document.createElement('div');
+    box.className = 'flex items-center gap-1';
+    const btnCls = 'px-2 py-1 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-800 text-xs font-bold cursor-pointer transition-colors';
+    box.innerHTML = `
+      <button id="pauseBtn" onclick="togglePlayPause()" title="일시정지/재생" class="${btnCls}">⏸</button>
+      <button onclick="skipBoardWriting()" title="필기 건너뛰기" class="${btnCls}">⏭</button>
+      <select id="speedSelect" onchange="setPlaySpeed(parseFloat(this.value))" title="재생 속도" class="${btnCls} outline-none">
+        ${SPEEDS.map(s => `<option value="${s}" ${s === 1 ? 'selected' : ''}>${s}x</option>`).join('')}
+      </select>`;
+    anchor.parentNode.insertBefore(box, anchor);
+  })();
+})();
+
+
+
